@@ -36,36 +36,36 @@ class MediaHubPaneView(
     init {
         orientation = VERTICAL
         gravity = Gravity.CENTER
-        setPadding(dp(16), dp(16), dp(16), dp(16))
+        setPadding(dp(12), dp(8), dp(12), dp(8))
 
         ivArt = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setImageResource(R.drawable.jido_orb_idle)
-            layoutParams = LayoutParams(dp(96), dp(96))
+            layoutParams = LayoutParams(dp(72), dp(72))
         }
         addView(ivArt)
 
         tvTitle = TextView(context).apply {
             text = "Chưa có nhạc đang phát"
-            textSize = 16f
+            textSize = 15f
             paint.isFakeBoldText = true
             gravity = Gravity.CENTER
-            maxLines = 2
+            maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(12)
+                topMargin = dp(8)
             }
         }
         addView(tvTitle)
 
         tvArtist = TextView(context).apply {
             text = "Mở MVtube, YouTube, Spotify hoặc Zing MP3"
-            textSize = 12f
+            textSize = 11.5f
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(4)
+                topMargin = dp(3)
             }
         }
         addView(tvArtist)
@@ -75,23 +75,23 @@ class MediaHubPaneView(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(18)
+                topMargin = dp(12)
             }
         }
 
-        btnPrev = makeCircleBtn("⏮", dp(54), 0xFF1D2B48.toInt()).apply {
+        btnPrev = makeCircleBtn("⏮", dp(48), 0xFF1D2B48.toInt()).apply {
             setOnClickListener {
                 JidoMediaNotificationListener.previous(context)
                 refreshState()
             }
         }
-        btnPlayPause = makeCircleBtn("▶", dp(66), 0xFF0EA5E9.toInt()).apply {
+        btnPlayPause = makeCircleBtn("▶", dp(56), 0xFF0EA5E9.toInt()).apply {
             setOnClickListener {
                 JidoMediaNotificationListener.togglePlayPause(context)
                 postDelayed({ refreshState() }, 150L)
             }
         }
-        btnNext = makeCircleBtn("⏭", dp(54), 0xFF1D2B48.toInt()).apply {
+        btnNext = makeCircleBtn("⏭", dp(48), 0xFF1D2B48.toInt()).apply {
             setOnClickListener {
                 JidoMediaNotificationListener.next(context)
                 postDelayed({ refreshState() }, 150L)
@@ -99,8 +99,8 @@ class MediaHubPaneView(
         }
 
         controls.addView(btnPrev)
-        controls.addView(btnPlayPause, LayoutParams(dp(66), dp(66)).apply {
-            marginStart = dp(16); marginEnd = dp(16)
+        controls.addView(btnPlayPause, LayoutParams(dp(56), dp(56)).apply {
+            marginStart = dp(14); marginEnd = dp(14)
         })
         controls.addView(btnNext)
         addView(controls)

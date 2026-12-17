@@ -83,6 +83,11 @@ class PrefsManager(context: Context) {
         get() = prefs.getLong(KEY_LAST_OTA_CHECK, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_OTA_CHECK, value).apply()
 
+    /** Hiệu chỉnh tốc độ GPS (-5..+10 km/h), chỉ cộng/trừ khi xe đang chạy (>= 2 km/h) */
+    var gpsSpeedOffsetKmh: Int
+        get() = prefs.getInt(KEY_GPS_SPEED_OFFSET, 0).coerceIn(-5, 10)
+        set(value) = prefs.edit().putInt(KEY_GPS_SPEED_OFFSET, value.coerceIn(-5, 10)).apply()
+
     fun getPinnedApps(): List<String> {
         val raw = prefs.getString(KEY_PINNED_APPS, null) ?: return emptyList()
         return try {
@@ -247,5 +252,6 @@ class PrefsManager(context: Context) {
         private const val KEY_AUTO_DAY_NIGHT = "jido_auto_day_night"
         private const val KEY_WALLPAPER_ENABLED = "jido_wallpaper_enabled"
         private const val KEY_EXT_VOICE_PKG = "jido_ext_voice_pkg"
+        private const val KEY_GPS_SPEED_OFFSET = "jido_gps_speed_offset"
     }
 }

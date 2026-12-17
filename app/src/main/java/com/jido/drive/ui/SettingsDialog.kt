@@ -472,6 +472,114 @@ class SettingsDialog(
         }
     }
 
+    private fun buildGpsSpeedCalibrationCard(): LinearLayout {
+        val t = currentTheme
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(t.cardBg)
+                setStroke(dp(1), t.borderColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+
+            val tvSub = TextView(context).apply {
+                text = "Cộng/trừ tốc độ hiển thị (-5 đến +10 km/h) cho khớp đồng hồ xe. Chỉ áp dụng khi xe đang chạy (≥ 2 km/h), dừng xe vẫn hiện 0."
+                textSize = 11.5f
+                setTextColor(t.textSecondary)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
+            }
+            addView(tvSub)
+
+            val stepperRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val tvValue = TextView(context).apply {
+                textSize = 17f
+                paint.isFakeBoldText = true
+                gravity = Gravity.CENTER
+                setTextColor(t.textPrimary)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            fun updateLabel() {
+                val off = prefs.gpsSpeedOffsetKmh
+                tvValue.text = when {
+                    off > 0 -> "+$off km/h"
+                    off < 0 -> "$off km/h"
+                    else -> "0 km/h (Mặc định)"
+                }
+            }
+            updateLabel()
+
+            val btnMinus = TextView(context).apply {
+                text = "−"
+                textSize = 22f
+                paint.isFakeBoldText = true
+                gravity = Gravity.CENTER
+                setTextColor(t.textPrimary)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(t.headerBg)
+                    setStroke(dp(1), t.borderColor)
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(52), dp(44))
+                setOnClickListener {
+                    prefs.gpsSpeedOffsetKmh = (prefs.gpsSpeedOffsetKmh - 1).coerceIn(-5, 10)
+                    updateLabel()
+                    onLayoutPreviewChanged()
+                }
+            }
+            val btnPlus = TextView(context).apply {
+                text = "+"
+                textSize = 22f
+                paint.isFakeBoldText = true
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(t.accentColor)
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(52), dp(44))
+                setOnClickListener {
+                    prefs.gpsSpeedOffsetKmh = (prefs.gpsSpeedOffsetKmh + 1).coerceIn(-5, 10)
+                    updateLabel()
+                    onLayoutPreviewChanged()
+                }
+            }
+            stepperRow.addView(btnMinus)
+            stepperRow.addView(tvValue)
+            stepperRow.addView(btnPlus)
+            addView(stepperRow)
+
+            // Quick preset pills: 0, +3, +4, +5 km/h
+            val quickRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8) }
+            }
+            val presets = listOf(0 to "0", 3 to "+3 km/h", 4 to "+4 km/h", 5 to "+5 km/h")
+            presets.forEachIndexed { idx, (v, lbl) ->
+                quickRow.addView(
+                    makeSegmentBtn(lbl, prefs.gpsSpeedOffsetKmh == v, idx < presets.lastIndex) {
+                        prefs.gpsSpeedOffsetKmh = v
+                        renderActiveSection()
+                        onLayoutPreviewChanged()
+                    }
+                )
+            }
+            addView(quickRow)
+        }
+    }
+
     private fun isPkgInstalled(pkg: String): Boolean = try {
         context.packageManager.getLaunchIntentForPackage(pkg) != null
     } catch (_: Exception) { false }
@@ -596,6 +704,10 @@ class SettingsDialog(
                 prefs.watchdogEnabled = it
             }
         )
+
+        // GPS Speed Calibration (like Vietmap Live: -5 .. +10 km/h)
+        contentContainer.addView(makeSectionHeading("HIỆU CHỈNH TỐC ĐỘ GPS (BÙ SAI SỐ CÔNG-TƠ-MÉT)"))
+        contentContainer.addView(buildGpsSpeedCalibrationCard())
 
         contentContainer.addView(makeSectionHeading("QUYỀN HỆ THỐNG ANDROID BOX (ANDROID 13–16)"))
         val overlayOk = Settings.canDrawOverlays(context)

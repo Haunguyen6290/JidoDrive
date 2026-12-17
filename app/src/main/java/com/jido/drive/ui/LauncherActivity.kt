@@ -215,7 +215,8 @@ class LauncherActivity : AppCompatActivity() {
             },
             onFirstLocationFix = {
                 weatherCalendarPaneView.fetchWeather()
-            }
+            },
+            getSpeedOffsetKmh = { prefs.gpsSpeedOffsetKmh }
         )
 
         mediaHubPaneView = MediaHubPaneView(context = this)
@@ -721,6 +722,7 @@ class LauncherActivity : AppCompatActivity() {
                 onLayoutPreviewChanged = {
                     applyDockPosition()
                     applyActiveTheme(force = true)
+                    mapPaneView.refreshSpeedDisplay()
                     if (!prefs.autoHideHeaders) {
                         setHeadersVisible(true, rebindApps = false)
                     }

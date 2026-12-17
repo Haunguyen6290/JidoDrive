@@ -33,7 +33,8 @@ class MapPaneView(
     context: Context,
     private val onRequestLocationPermission: () -> Unit,
     private val onOpenExternalNav: () -> Unit,
-    private val onFirstLocationFix: (() -> Unit)? = null
+    private val onFirstLocationFix: (() -> Unit)? = null,
+    private val getSpeedOffsetKmh: () -> Int = { 0 }
 ) : FrameLayout(context) {
 
     private val mapView: MapView
@@ -52,6 +53,7 @@ class MapPaneView(
         private set
     var lastLon: Double = 105.804817
         private set
+    private var lastRawSpeedKmh: Int = 0
 
     private val darkTileSource = object : OnlineTileSourceBase(
         "CartoDarkMatter", 0, 19, 256, ".png",
@@ -242,11 +244,20 @@ class MapPaneView(
         }
     }
 
+    fun refreshSpeedDisplay() {
+        val displayKmh = if (lastRawSpeedKmh < 2) {
+            0
+        } else {
+            (lastRawSpeedKmh + getSpeedOffsetKmh()).coerceAtLeast(0)
+        }
+        tvSpeedNum.text = displayKmh.toString()
+    }
+
     private fun updateLocation(loc: Location) {
         lastLat = loc.latitude
         lastLon = loc.longitude
-        val kmh = (loc.speed * 3.6f).roundToInt().coerceAtLeast(0)
-        tvSpeedNum.text = kmh.toString()
+        lastRawSpeedKmh = (loc.speed * 3.6f).roundToInt().coerceAtLeast(0)
+        refreshSpeedDisplay()
         tvCoordStatus.text = String.format(Locale.US, "GPS %.4f, %.4f", lastLat, lastLon)
 
         if (!hasNotifiedFirstFix) {
@@ -266,7 +277,7 @@ class MapPaneView(
         if (followGps) {
             mapView.controller.animateTo(pt)
         }
-        if (loc.hasBearing() && kmh > 5) {
+        if (loc.hasBearing() && lastRawSpeedKmh > 5) {
             mapView.mapOrientation = -loc.bearing
         }
         mapView.invalidate()

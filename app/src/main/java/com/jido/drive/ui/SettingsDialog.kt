@@ -24,13 +24,12 @@ import androidx.appcompat.widget.SwitchCompat
 import com.jido.drive.BuildConfig
 import com.jido.drive.R
 import com.jido.drive.data.PrefsManager
-import com.jido.drive.engine.SplitWindowEngine
 import com.jido.drive.extension.DeviceLicenseGuard
 import com.jido.drive.extension.OtaUpdateManager
 import com.jido.drive.model.DockPosition
 import com.jido.drive.model.JidoThemePreset
 import com.jido.drive.model.UiDensityMode
-import com.jido.drive.service.JidoAccessibilityService
+import com.jido.drive.service.JidoMediaNotificationListener
 import com.jido.drive.ui.theme.CarResponsive
 import com.jido.drive.voice.JidoTalkSettingsActivity
 import com.jido.drive.voice.assistant.AssistantRoleHelper
@@ -680,7 +679,7 @@ class SettingsDialog(
         }
     }
 
-    // ===== 4. SYSTEM & PERMISSIONS =====
+    // ===== 4. SYSTEM & PERMISSIONS (ZERO FREEFORM / PLUG-AND-PLAY) =====
     private fun buildSystemSection() {
         contentContainer.addView(makeSectionHeading("MÀN HÌNH CHÍNH & KHỞI ĐỘNG"))
 
@@ -695,13 +694,8 @@ class SettingsDialog(
         })
 
         contentContainer.addView(
-            makeSwitchCard("Tự mở bộ cài sẵn (★) khi khởi động box", "Tự động mở cặp app yêu thích ngay khi nổ máy xe", prefs.autoLaunchOnStart) {
+            makeSwitchCard("Tự mở bộ cài sẵn (★) khi khởi động box", "Tự động mở bố cục widget yêu thích ngay khi nổ máy xe", prefs.autoLaunchOnStart) {
                 prefs.autoLaunchOnStart = it
-            }
-        )
-        contentContainer.addView(
-            makeSwitchCard("Tự phục hồi app nếu bị đóng (Watchdog)", "Giữ app chia đôi luôn ổn định trên Android Box", prefs.watchdogEnabled) {
-                prefs.watchdogEnabled = it
             }
         )
 
@@ -709,10 +703,9 @@ class SettingsDialog(
         contentContainer.addView(makeSectionHeading("HIỆU CHỈNH TỐC ĐỘ GPS (BÙ SAI SỐ CÔNG-TƠ-MÉT)"))
         contentContainer.addView(buildGpsSpeedCalibrationCard())
 
-        contentContainer.addView(makeSectionHeading("QUYỀN HỆ THỐNG ANDROID BOX (ANDROID 13–16)"))
+        contentContainer.addView(makeSectionHeading("QUYỀN TIỆN ÍCH (CHỈ BẬT 1 LẦN)"))
         val overlayOk = Settings.canDrawOverlays(context)
-        val accOk = JidoAccessibilityService.isRunning
-        val freeformOk = SplitWindowEngine(context).isFreeformEnabled()
+        val mediaOk = JidoMediaNotificationListener.isPermissionGranted(context)
 
         val permRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -720,24 +713,16 @@ class SettingsDialog(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(10) }
         }
-        permRow.addView(makeSegmentBtn(if (overlayOk) "✓ Nút nổi" else "Bật Nút nổi", overlayOk, true) {
+        permRow.addView(makeSegmentBtn(if (overlayOk) "✓ Nút nổi quay về" else "Bật Nút nổi quay về", overlayOk, true) {
             needsRelaunch = false
             try { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))) }
             catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
             dismiss()
         })
-        permRow.addView(makeSegmentBtn(if (accOk) "✓ Trợ năng" else "Bật Trợ năng", accOk, true) {
+        permRow.addView(makeSegmentBtn(if (mediaOk) "✓ Đọc nhạc Media" else "Bật Đọc nhạc Media", mediaOk, false) {
             needsRelaunch = false
-            try { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            try { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
-            dismiss()
-        })
-        permRow.addView(makeSegmentBtn(if (freeformOk) "✓ Freeform" else "Bật Freeform", freeformOk, false) {
-            needsRelaunch = false
-            try {
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-                Toast.makeText(context, "Bật 'Cửa sổ dạng tự do (Freeform)' & 'Ép hoạt động thay đổi kích thước'", Toast.LENGTH_LONG).show()
-            } catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
             dismiss()
         })
         contentContainer.addView(permRow)

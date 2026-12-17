@@ -169,6 +169,11 @@ class LauncherActivity : AppCompatActivity() {
             }
         }
 
+        // Ensure all panes point to built-in plug-and-play widgets (zero Freeform required)
+        if (!PaneModule.isModule(prefs.leftPanePackage)) prefs.leftPanePackage = PaneModule.MAP.id
+        if (!PaneModule.isModule(prefs.rightPanePackage)) prefs.rightPanePackage = PaneModule.MEDIA_HUB.id
+        if (!PaneModule.isModule(prefs.subRightPanePackage)) prefs.subRightPanePackage = PaneModule.ANALOG_CLOCK.id
+
         applyCarDimens()
         applyDockPosition()
         applyAdaptiveOrientation()
@@ -556,6 +561,11 @@ class LauncherActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
         enableImmersiveMode()
         carDimens = CarResponsive.compute(this)
+        // Ensure all panes point to built-in plug-and-play widgets (zero Freeform required)
+        if (!PaneModule.isModule(prefs.leftPanePackage)) prefs.leftPanePackage = PaneModule.MAP.id
+        if (!PaneModule.isModule(prefs.rightPanePackage)) prefs.rightPanePackage = PaneModule.MEDIA_HUB.id
+        if (!PaneModule.isModule(prefs.subRightPanePackage)) prefs.subRightPanePackage = PaneModule.ANALOG_CLOCK.id
+
         applyCarDimens()
         applyAdaptiveOrientation()
         refreshDockPinnedApps()
@@ -792,11 +802,9 @@ class LauncherActivity : AppCompatActivity() {
     private fun showPaneModulePicker(anchor: View, side: PaneSide) {
         WidgetPickerDialog(
             context = this,
-            title = "Chọn Widget / App cho ${paneLabel(side)}",
+            title = "Chọn Widget cho ${paneLabel(side)}",
             theme = resolveActiveTheme(),
-            appRepo = appRepo,
-            onModuleSelected = { mod -> assignAppToPane(mod.id, side) },
-            onAppSelected = { app -> openExternalOrAssignPane(app.packageName, side) }
+            onModuleSelected = { mod -> assignAppToPane(mod.id, side) }
         ).show()
     }
 

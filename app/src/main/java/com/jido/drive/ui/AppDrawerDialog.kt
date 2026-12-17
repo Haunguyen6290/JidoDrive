@@ -74,15 +74,13 @@ class AppDrawerDialog(
 
         binding.tvDrawerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, dimens.dialogTitleSp)
 
-        if (pickerTitle != null) {
-            binding.tvDrawerTitle.text = pickerTitle
-            binding.tvDrawerSubtitle.text = "Chạm để chọn ứng dụng"
+        binding.tvDrawerSubtitle.text = if (pickerTitle != null) {
+            "Chạm để chọn ứng dụng"
+        } else {
+            "Chạm: mở ứng dụng · Nhấn giữ: ghim lên Dock, gỡ cài đặt"
         }
 
         binding.btnCloseDrawer.setOnClickListener { dismiss() }
-
-        val firstPaneLabel = if (dimens.isPortrait) "Đưa vào Ô trên" else "Đưa vào Ô trái"
-        val secondPaneLabel = if (dimens.isPortrait) "Đưa vào Ô dưới" else "Đưa vào Ô phải"
 
         adapter = AppGridAdapter(
             items = emptyList(),
@@ -98,10 +96,8 @@ class AppDrawerDialog(
             onLongClick = { view, item ->
                 if (onAppPicked != null) return@AppGridAdapter
                 val popup = PopupMenu(context, view)
-                popup.menu.add(0, 1, 0, firstPaneLabel)
-                popup.menu.add(0, 2, 1, secondPaneLabel)
-                popup.menu.add(0, 3, 2, "Ghim lên thanh Dock")
-                popup.menu.add(0, 4, 3, "Gỡ cài đặt")
+                popup.menu.add(0, 3, 0, "Ghim lên thanh Dock")
+                popup.menu.add(0, 4, 1, "Gỡ cài đặt")
                 popup.setOnMenuItemClickListener { menuItem ->
                     when (menuItem.itemId) {
                         1 -> {

@@ -70,6 +70,7 @@ class MapPaneView(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
             setMultiTouchControls(true)
             setTileSource(TileSourceFactory.MAPNIK)
+            isTilesScaledToDpi = true
             overlayManager.tilesOverlay.setColorFilter(TilesOverlay.INVERT_COLORS)
             controller.setZoom(16.0)
             controller.setCenter(GeoPoint(lastLat, lastLon))

@@ -223,21 +223,21 @@ enum class JidoThemePreset(
         textSecondary = 0xFF525D73.toInt()
     ),
 
-    // ===== 11 PHONG CÁCH TỐI (DARK GLASS) =====
+    // ===== 11 PHONG CÁCH TỐI (DARK GLASS / HD CRISP) =====
     BLUR_DARK(
         id = "blur_dark",
         label = "Blur đen",
         isLight = false,
-        swatchBg = 0xFF1C1C22.toInt(),
-        rootBg = 0xFF0A0B10.toInt(),
-        dockBg = 0xD91A1C24.toInt(),
-        paneBg = 0xCC14161E.toInt(),
-        headerBg = 0xE01F222E.toInt(),
-        cardBg = 0xD9262A38.toInt(),
-        borderColor = 0x38FFFFFF.toInt(),
-        accentColor = 0xFF64D2FF.toInt(),
-        textPrimary = 0xFFF8FAFC.toInt(),
-        textSecondary = 0xFFA1A8B8.toInt()
+        swatchBg = 0xFF141822.toInt(),
+        rootBg = 0xFF070A12.toInt(),
+        dockBg = 0xEE111724.toInt(),
+        paneBg = 0xEB0E1420.toInt(),
+        headerBg = 0xF2172033.toInt(),
+        cardBg = 0xF01C263B.toInt(),
+        borderColor = 0x48FFFFFF.toInt(),
+        accentColor = 0xFF38BDF8.toInt(),
+        textPrimary = 0xFFFFFFFF.toInt(),
+        textSecondary = 0xFFCBD5E1.toInt()
     ),
     MIDNIGHT_BLUE(
         id = "midnight",

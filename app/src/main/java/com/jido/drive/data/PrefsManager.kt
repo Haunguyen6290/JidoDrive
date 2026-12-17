@@ -47,7 +47,7 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_AUTO_DAY_NIGHT, value).apply()
 
     var wallpaperEnabled: Boolean
-        get() = prefs.getBoolean(KEY_WALLPAPER_ENABLED, true)
+        get() = prefs.getBoolean(KEY_WALLPAPER_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_WALLPAPER_ENABLED, value).apply()
 
     var externalVoicePackage: String?

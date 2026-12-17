@@ -2,8 +2,13 @@ package com.jido.drive.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Process
+import android.util.DisplayMetrics
 import com.jido.drive.model.AppItem
 
 class AppRepository(private val context: Context) {
@@ -29,7 +34,7 @@ class AppRepository(private val context: Context) {
                 try {
                     val appInfo = pm.getApplicationInfo(pkg, 0)
                     val label = pm.getApplicationLabel(appInfo)?.toString()?.trim().orEmpty()
-                    val icon = pm.getApplicationIcon(appInfo)
+                    val icon = loadHiResIcon(pm, appInfo)
                     AppItem(
                         packageName = pkg,
                         label = label.ifEmpty { pkg },
@@ -55,7 +60,7 @@ class AppRepository(private val context: Context) {
             AppItem(
                 packageName = packageName,
                 label = pm.getApplicationLabel(appInfo)?.toString() ?: packageName,
-                icon = pm.getApplicationIcon(appInfo)
+                icon = loadHiResIcon(pm, appInfo)
             )
         } catch (_: Exception) {
             null
@@ -68,6 +73,37 @@ class AppRepository(private val context: Context) {
 
     fun getAppIcon(packageName: String?): Drawable? {
         return getAppItem(packageName)?.icon
+    }
+
+    /**
+     * Loads app icons at XXXHIGH (640dpi / 192x192px) via LauncherApps or Resources.getDrawableForDensity
+     * so icons stay razor-sharp on low-DPI (160/240dpi) car head unit screens instead of blurry 48px mdpi bitmaps.
+     */
+    private fun loadHiResIcon(pm: PackageManager, appInfo: ApplicationInfo): Drawable? {
+        val drawable: Drawable? = try {
+            val la = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+            val activities = la?.getActivityList(appInfo.packageName, Process.myUserHandle())
+            activities?.firstOrNull()?.getIcon(DisplayMetrics.DENSITY_XXXHIGH)
+        } catch (_: Throwable) {
+            null
+        } ?: try {
+            if (appInfo.icon != 0) {
+                pm.getResourcesForApplication(appInfo)
+                    .getDrawableForDensity(appInfo.icon, DisplayMetrics.DENSITY_XXXHIGH, null)
+            } else null
+        } catch (_: Throwable) {
+            null
+        } ?: try {
+            pm.getApplicationIcon(appInfo)
+        } catch (_: Throwable) {
+            null
+        }
+
+        if (drawable is BitmapDrawable) {
+            drawable.isFilterBitmap = true
+            drawable.setAntiAlias(true)
+        }
+        return drawable
     }
 
     /**

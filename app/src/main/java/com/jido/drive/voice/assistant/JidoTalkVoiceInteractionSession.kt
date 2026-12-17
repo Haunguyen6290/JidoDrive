@@ -1,0 +1,198 @@
+package com.jido.drive.voice.assistant
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Bundle
+import android.service.voice.VoiceInteractionSession
+import android.view.KeyEvent
+import android.view.View
+import com.jido.drive.voice.diagnostics.VoiceTiming
+import com.jido.drive.voice.speech.AndroidSpeechRecognizer
+import com.jido.drive.voice.speech.SpeechResult
+import com.jido.drive.voice.tts.TtsManager
+import com.jido.drive.voice.ui.VoiceSessionOverlayView
+import com.jido.drive.voice.ui.VoiceSessionUiState
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+
+class JidoTalkVoiceInteractionSession(context: Context) : VoiceInteractionSession(context) {
+
+    private var overlay: VoiceSessionOverlayView? = null
+    private var recognizer: AndroidSpeechRecognizer? = null
+    private var tts: TtsManager? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var geminiApiKey: String = ""
+    private var dismissReceiver: BroadcastReceiver? = null
+    private var triggerWhileShowingReceiver: BroadcastReceiver? = null
+    private var sessionActive = false
+    @Volatile private var lastRealShowAt = 0L
+    private val pipeline: VoicePipeline by lazy {
+        VoicePipeline(
+            context = context,
+            scope = scope,
+            onState = { overlay?.bind(it) },
+            onSpeak = { speakIfEnabled(it) },
+            onFinished = { delayMs -> scope.launch { delay(delayMs); try { finish() } catch (_: Exception) {} } }
+        ).also { it.geminiApiKey = geminiApiKey }
+    }
+
+    override fun onCreateContentView(): View {
+        try { TriggerSignals.init(context) } catch (_: Exception) {}
+        android.util.Log.i("SmartVoice", "Session onCreateContentView")
+        try { TriggerSignals.record("Session", "onCreateContentView ENTER") } catch (_: Exception) {}
+        val d = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                if (i?.action == "com.jido.drive.DISMISS_VOICE") {
+                    try { TriggerSignals.record("Session", "nhan DISMISS broadcast -> hide") } catch (_: Exception) {}
+                    try { hide() } catch (_: Exception) { try { finish() } catch (_: Exception) {} }
+                }
+            }
+        }
+        dismissReceiver = d
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(d, IntentFilter("com.jido.drive.DISMISS_VOICE"), Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                context.registerReceiver(d, IntentFilter("com.jido.drive.DISMISS_VOICE"))
+            }
+        } catch (e: Exception) {
+            try { TriggerSignals.record("Session", "registerReceiver fail: ${e.message}") } catch (_: Exception) {}
+        }
+        val v = try {
+            VoiceSessionOverlayView(context).also {
+                overlay = it
+                it.setOnDismiss { try { TriggerSignals.record("Session", "tap ngoai -> hide") } catch (_: Exception) {}; try { hide() } catch (_: Exception) { try { finish() } catch (_: Exception) {} } }
+                // De phim vo-lang khi Session dang hien van tat duoc ke ca khi he thong khong goi lai onShow
+                it.isFocusable = true
+                it.isFocusableInTouchMode = true
+                it.setOnKeyListener { _, keyCode, event ->
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        try { TriggerSignals.record("Session-Key", "keyCode=$keyCode ${KeyEvent.keyCodeToString(keyCode)}") } catch (_: Exception) {}
+                        val isVoice = keyCode == KeyEvent.KEYCODE_VOICE_ASSIST || keyCode == 219 || keyCode == 23 || keyCode == 66 || keyCode in 265..267
+                        if (isVoice) {
+                            try { TriggerSignals.record("Session-Key", "voice key khi đang nghe -> bỏ qua") } catch (_: Exception) {}
+                            return@setOnKeyListener true
+                        }
+                        if (keyCode == KeyEvent.KEYCODE_BACK) {
+                            try { hide() } catch (_: Exception) { try { finish() } catch (_: Exception) {} }
+                            return@setOnKeyListener true
+                        }
+                    }
+                    false
+                }
+            }
+        } catch (e: Throwable) {
+            try { TriggerSignals.record("Session", "onCreateContentView CRASH: ${e::class.simpleName}: ${e.message}") } catch (_: Exception) {}
+            throw e
+        }
+        try { TriggerSignals.record("Session", "onCreateContentView OK") } catch (_: Exception) {}
+        // Dam bao view nhan focus de bat phim cung
+        try { v.requestFocus() } catch (_: Exception) {}
+        // Lắng broadcast của box NGAY CẢ KHI ĐANG HIỆN — để bấm lần 2 giữa chừng (trong 12s) cũng tắt,
+        // không phải chờ hết hạn nghe. Hệ thống nuốt onShow lần 2 nhưng broadcast vẫn tới.
+        try {
+            val f2 = IntentFilter().apply { VoiceTriggerService.TRIGGER_ACTIONS.forEach { addAction(it) } }
+            val r2 = object : BroadcastReceiver() {
+                override fun onReceive(c: Context?, i: Intent?) {
+                    val act = i?.action ?: return
+                    try { TriggerSignals.record("Session-Broadcast", "$act active=$sessionActive") } catch (_: Exception) {}
+                    // V2: bấm lại khi đang nghe -> bỏ qua, không tắt
+                }
+            }
+            triggerWhileShowingReceiver = r2
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(r2, f2, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                context.registerReceiver(r2, f2)
+            }
+        } catch (e: Exception) {
+            try { TriggerSignals.record("Session", "register triggerWhileShowing fail: ${e.message}") } catch (_: Exception) {}
+        }
+        return v
+    }
+
+    override fun onShow(args: Bundle?, showFlags: Int) {
+        super.onShow(args, showFlags)
+        android.util.Log.i("SmartVoice", "Session onShow flags=$showFlags")
+        try { TriggerSignals.record("Session", "onShow flags=$showFlags") } catch (_: Exception) {}
+
+        // HIỂN THỊ UI NGAY LẬP TỨC - không check, không delay
+        // Nguyên tắc: Android gọi onShow() → UI phải hiện trong < 16ms để không bị nháy màn hình Cài đặt phía sau
+        overlay?.bind(VoiceSessionUiState.Listening(statusHint = "Đang kết nối..."))
+        try { overlay?.requestFocus() } catch (_: Exception) {}
+
+        // Cleanup session trước (nếu có)
+        try { recognizer?.destroy() } catch (_: Exception) {}
+        try { tts?.shutdown() } catch (_: Exception) {}
+
+        // Đánh dấu session đang hoạt động
+        sessionActive = true
+
+        // Init TTS
+        tts = TtsManager(context).also { mgr ->
+            scope.launch {
+                try {
+                    val voice = com.jido.drive.voice.settings.SmartVoiceSettings(context).ttsVoice.first()
+                    mgr.init(voice)
+                } catch (_: Exception) {
+                    try { mgr.init("female") } catch (_: Exception) {}
+                }
+            }
+        }
+
+        // Bắt đầu nghe
+        recognizer = AndroidSpeechRecognizer(context)
+        val listenStart = VoiceTiming.beginListen()
+        scope.launch {
+            var result: SpeechResult? = null
+            try {
+                result = recognizer?.listen(
+                    onPartial = { partial ->
+                        overlay?.bind(VoiceSessionUiState.Listening(partial))
+                    }
+                )
+            } catch (e: Exception) {
+                android.util.Log.e("SmartVoice", "listen crash", e)
+                result = SpeechResult.Error(-1, e.message ?: "Lỗi nhận diện")
+            }
+            val listenMs = VoiceTiming.endListen(listenStart)
+            android.util.Log.i("SmartVoice", "listen result=$result listenMs=${listenMs}ms")
+
+            // Xử lý kết quả - GIỮ NGUYÊN pipeline (mở app, AI, action...)
+            pipeline.handleSpeechResult(result)
+        }
+    }
+
+    private fun speakIfEnabled(text: String) {
+        val mgr = tts ?: return
+        scope.launch {
+            val enabled = try { com.jido.drive.voice.settings.SmartVoiceSettings(context).ttsEnabled.first() } catch (_: Exception) { true }
+            mgr.isEnabled = enabled
+            if (enabled) try { mgr.speak(text) } catch (_:Exception) {}
+        }
+    }
+
+    override fun onHide() {
+        try { TriggerSignals.record("Session", "onHide active=$sessionActive") } catch (_: Exception) {}
+        super.onHide()
+        sessionActive = false
+        try { recognizer?.cancel() } catch (_:Exception) {}
+    }
+    override fun onDestroy() {
+        try { TriggerSignals.record("Session", "onDestroy active=$sessionActive") } catch (_: Exception) {}
+        super.onDestroy()
+        sessionActive = false
+        dismissReceiver?.let { try { context.unregisterReceiver(it) } catch (_:Exception) {} }
+        dismissReceiver = null
+        triggerWhileShowingReceiver?.let { try { context.unregisterReceiver(it) } catch (_:Exception) {} }
+        triggerWhileShowingReceiver = null
+        try { recognizer?.destroy() } catch (_:Exception) {}
+        try { tts?.shutdown() } catch (_:Exception) {}
+        scope.cancel()
+    }
+    fun setGeminiApiKey(key: String) { geminiApiKey = key; pipeline.geminiApiKey = key }
+}

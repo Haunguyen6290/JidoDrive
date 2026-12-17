@@ -1,0 +1,1194 @@
+package com.jido.drive.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnNextLayout
+import androidx.core.widget.ImageViewCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import com.jido.drive.R
+import com.jido.drive.data.AppRepository
+import com.jido.drive.data.PrefsManager
+import com.jido.drive.databinding.ActivityLauncherBinding
+import com.jido.drive.engine.SplitWindowEngine
+import com.jido.drive.extension.OtaUpdateManager
+import com.jido.drive.model.DockPosition
+import com.jido.drive.model.JidoThemePreset
+import com.jido.drive.model.PaneModule
+import com.jido.drive.model.PaneSide
+import com.jido.drive.model.SplitPreset
+import com.jido.drive.panes.ControlCenterPaneView
+import com.jido.drive.panes.MapPaneView
+import com.jido.drive.panes.MediaHubPaneView
+import com.jido.drive.panes.WeatherCalendarPaneView
+import com.jido.drive.service.FloatingChromeService
+import com.jido.drive.service.JidoAccessibilityService
+import com.jido.drive.service.JidoMediaNotificationListener
+import com.jido.drive.ui.theme.CarDimens
+import com.jido.drive.ui.theme.CarResponsive
+import com.jido.drive.util.LunarCalendarUtil
+import com.jido.drive.voice.JidoTalkSettingsActivity
+import com.jido.drive.voice.assistant.VoiceDispatcher
+import com.jido.drive.voice.assistant.VoiceOverlayManager
+import com.jido.drive.voice.ui.VoiceSessionUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.abs
+
+class LauncherActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityLauncherBinding
+    private lateinit var prefs: PrefsManager
+    private lateinit var appRepo: AppRepository
+    private lateinit var splitEngine: SplitWindowEngine
+    private lateinit var carDimens: CarDimens
+
+    // Built-in live All-in-One pane views (run natively with ZERO Freeform required!)
+    private lateinit var mapPaneView: MapPaneView
+    private lateinit var mediaHubPaneView: MediaHubPaneView
+    private lateinit var controlCenterPaneView: ControlCenterPaneView
+    private lateinit var weatherCalendarPaneView: WeatherCalendarPaneView
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(CarResponsive.wrapNormalizedFontScale(newBase))
+    }
+
+    private val requestLocationPerm = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        if (granted.values.any { it }) {
+            mapPaneView.startLocationUpdates()
+            weatherCalendarPaneView.fetchWeather()
+        }
+    }
+
+    private val requestMicPerm = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            VoiceDispatcher.request(this, "jido_orb")
+        } else {
+            Toast.makeText(this, "Cần quyền Micro để dùng JidoTalk", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var isPortraitSplit = false
+    private var headersCollapsed = false
+    private var otaCheckInFlight = false
+    private var activeUpdateDialog: UpdateDialog? = null
+    private var expandedSide: PaneSide? = null
+    private var lastAppliedTheme: JidoThemePreset? = null
+
+    private val orbResetRunnable = Runnable {
+        binding.btnJidoVoiceOrb.setImageResource(R.drawable.jido_orb_idle)
+    }
+
+    private val clockTicker = object : Runnable {
+        override fun run() {
+            updateClockAndStatus()
+            mediaHubPaneView.refreshState()
+            if (prefs.autoDayNight) {
+                applyActiveTheme()
+            }
+            handler.postDelayed(this, 15_000L)
+        }
+    }
+
+    private val autoHideHeaderRunnable = Runnable {
+        if (prefs.autoHideHeaders && !headersCollapsed) {
+            setHeadersVisible(false, rebindApps = false)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityLauncherBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        enableImmersiveMode()
+
+        prefs = PrefsManager(this)
+        appRepo = AppRepository(this)
+        splitEngine = SplitWindowEngine(this)
+        carDimens = CarResponsive.compute(this)
+
+        initLivePaneModules()
+        initJidoTalkVoice()
+        setupDockActions()
+        setupPaneControls()
+        setupDividerDragAndDoubleTap()
+        setupWatchdogBridge()
+        setupBackButtonHandler()
+
+        // Apply starred boot preset on cold start if configured
+        if (prefs.autoLaunchOnStart) {
+            prefs.getBootPreset()?.let { bootPreset ->
+                prefs.leftPanePackage = bootPreset.leftPackage.ifBlank { PaneModule.MAP.id }
+                prefs.rightPanePackage = bootPreset.rightPackage.ifBlank { PaneModule.MEDIA_HUB.id }
+                prefs.splitRatioPercent = bootPreset.leftRatioPercent
+            }
+        }
+
+        applyCarDimens()
+        applyDockPosition()
+        applyAdaptiveOrientation()
+        applySplitRatio(prefs.splitRatioPercent, relaunchApps = false)
+        applyActiveTheme(force = true)
+        mountBuiltInPanes()
+        updateClockAndStatus()
+
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                appRepo.getInstalledApps(forceRefresh = true)
+                if (prefs.getPinnedApps().isEmpty()) {
+                    val defaults = appRepo.suggestDefaultPinnedApps()
+                    if (defaults.isNotEmpty()) {
+                        prefs.savePinnedApps(defaults)
+                    }
+                }
+            }
+            refreshDockPinnedApps()
+            refreshPaneHeaders()
+            syncWatchdogExpectedPackages()
+        }
+    }
+
+    private fun initLivePaneModules() {
+        mapPaneView = MapPaneView(
+            context = this,
+            onRequestLocationPermission = {
+                requestLocationPerm.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            },
+            onOpenExternalNav = {
+                val navPkg = listOf("vn.vietmap.live", "com.google.android.apps.maps")
+                    .firstOrNull { appRepo.getAppItem(it) != null }
+                if (navPkg != null) {
+                    openAppFullscreen(navPkg)
+                } else {
+                    Toast.makeText(this, "Chưa cài Vietmap Live hoặc Google Maps", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onFirstLocationFix = {
+                weatherCalendarPaneView.fetchWeather()
+            }
+        )
+
+        mediaHubPaneView = MediaHubPaneView(context = this)
+
+        controlCenterPaneView = ControlCenterPaneView(
+            context = this,
+            onToggleDayNight = {
+                prefs.autoDayNight = false
+                prefs.themePreset = if (resolveActiveTheme().isLight) {
+                    JidoThemePreset.MIDNIGHT_BLUE
+                } else {
+                    JidoThemePreset.DAYLIGHT
+                }
+                applyActiveTheme()
+            }
+        )
+
+        weatherCalendarPaneView = WeatherCalendarPaneView(
+            context = this,
+            getCoordinates = { mapPaneView.lastLat to mapPaneView.lastLon }
+        )
+    }
+
+    private fun setupBackButtonHandler() {
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (expandedSide != null) {
+                        expandedSide = null
+                        applyExpandedState()
+                    }
+                    // Consume Back on Home Dashboard so steering-wheel Back never destroys GPS
+                }
+            }
+        )
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enableImmersiveMode()
+    }
+
+    private fun initJidoTalkVoice() {
+        VoiceOverlayManager.onOrbStateChanged = { state ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                handler.removeCallbacks(orbResetRunnable)
+                val resId = when (state) {
+                    is VoiceSessionUiState.Listening -> R.drawable.jido_orb_listening
+                    is VoiceSessionUiState.Processing -> R.drawable.jido_orb_processing
+                    is VoiceSessionUiState.Success -> R.drawable.jido_orb_done
+                    else -> R.drawable.jido_orb_idle
+                }
+                binding.btnJidoVoiceOrb.setImageResource(resId)
+                if (state is VoiceSessionUiState.Success) {
+                    handler.postDelayed(orbResetRunnable, 1800L)
+                }
+            }
+        }
+    }
+
+    private fun triggerJidoTalk() {
+        val extVoice = prefs.externalVoicePackage
+        if (!extVoice.isNullOrBlank() && appRepo.getAppItem(extVoice) != null) {
+            openAppFullscreen(extVoice)
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            // AudioDucker trong JidoTalk tự giảm âm lượng khi nghe và tự phục hồi sau khi nói xong
+            VoiceDispatcher.request(this, "jido_orb")
+        } else {
+            requestMicPerm.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun resolveActiveTheme(): JidoThemePreset {
+        if (prefs.autoDayNight) {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            return if (hour in 6..17) JidoThemePreset.DAYLIGHT else prefs.themePreset.takeIf { !it.isLight } ?: JidoThemePreset.MIDNIGHT_BLUE
+        }
+        return prefs.themePreset
+    }
+
+    private fun applyActiveTheme(force: Boolean = false) {
+        val theme = resolveActiveTheme()
+        if (!force && theme == lastAppliedTheme) return
+        lastAppliedTheme = theme
+
+        binding.rootContainer.setBackgroundColor(theme.rootBg)
+
+        binding.dockContainer.background = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            setColor(theme.dockBg)
+            setStroke(dp(1), theme.borderColor)
+        }
+
+        val paneFrameBg = {
+            GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(theme.paneBg)
+                setStroke(dp(1), theme.borderColor)
+            }
+        }
+        val headerBg = {
+            GradientDrawable().apply {
+                cornerRadii = floatArrayOf(
+                    dp(16).toFloat(), dp(16).toFloat(),
+                    dp(16).toFloat(), dp(16).toFloat(),
+                    0f, 0f, 0f, 0f
+                )
+                setColor(theme.headerBg)
+            }
+        }
+
+        binding.paneLeft.background = paneFrameBg()
+        binding.paneRight.background = paneFrameBg()
+        binding.headerLeft.background = headerBg()
+        binding.headerRight.background = headerBg()
+
+        binding.tvTitleLeft.setTextColor(theme.textPrimary)
+        binding.tvTitleRight.setTextColor(theme.textPrimary)
+        binding.tvDate.setTextColor(theme.textSecondary)
+        binding.tvLunarDate.setTextColor(theme.accentColor)
+        binding.tvNetType.setTextColor(theme.accentColor)
+
+        // Tint all Dock & Pane Header icons so Daylight mode never renders white-on-white
+        val iconTint = ColorStateList.valueOf(theme.textPrimary)
+        listOf(
+            binding.btnOemCar, binding.btnSettings, binding.btnLayout, binding.btnAllApps,
+            binding.btnBackLeft, binding.btnExpandLeft, binding.btnBackRight, binding.btnExpandRight
+        ).forEach { ImageViewCompat.setImageTintList(it, iconTint) }
+
+        val statusTint = ColorStateList.valueOf(theme.accentColor)
+        listOf(binding.ivSignal, binding.ivWifi, binding.ivBluetooth).forEach {
+            ImageViewCompat.setImageTintList(it, statusTint)
+        }
+
+        binding.dividerPill.background = GradientDrawable().apply {
+            cornerRadius = dp(6).toFloat()
+            setColor(theme.accentColor)
+        }
+
+        mapPaneView.applyTheme(theme)
+        mediaHubPaneView.applyTheme(theme)
+        controlCenterPaneView.applyTheme(theme)
+        weatherCalendarPaneView.applyTheme(theme)
+    }
+
+    private fun viewForModule(module: PaneModule): View = when (module) {
+        PaneModule.MAP -> mapPaneView
+        PaneModule.MEDIA_HUB -> mediaHubPaneView
+        PaneModule.CONTROL_CENTER -> controlCenterPaneView
+        PaneModule.WEATHER_CALENDAR -> weatherCalendarPaneView
+    }
+
+    private fun mountBuiltInPanes() {
+        mountSide(PaneSide.LEFT, prefs.leftPanePackage)
+        mountSide(PaneSide.RIGHT, prefs.rightPanePackage)
+        refreshPaneHeaders()
+    }
+
+    private fun mountSide(side: PaneSide, value: String?) {
+        val body = if (side == PaneSide.LEFT) binding.bodyLeft else binding.bodyRight
+        val emptyView = if (side == PaneSide.LEFT) binding.emptyLeft else binding.emptyRight
+
+        // Remove any previously mounted built-in module from this body (keep emptyView intact)
+        for (i in body.childCount - 1 downTo 0) {
+            val child = body.getChildAt(i)
+            if (child !== emptyView) {
+                body.removeViewAt(i)
+            }
+        }
+
+        val module = PaneModule.fromId(value)
+        if (module != null) {
+            val modView = viewForModule(module)
+            (modView.parent as? ViewGroup)?.removeView(modView)
+            emptyView.visibility = View.GONE
+            body.addView(
+                modView,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        } else {
+            emptyView.visibility = View.VISIBLE
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_RESTORE_SPLIT, false)) {
+            FloatingChromeService.hide(this)
+            JidoAccessibilityService.splitModeActive = true
+            mountBuiltInPanes()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        enableImmersiveMode()
+        FloatingChromeService.hide(this)
+        JidoAccessibilityService.splitModeActive = true
+        syncWatchdogExpectedPackages()
+        mapPaneView.onResumeView()
+        mediaHubPaneView.refreshState()
+        controlCenterPaneView.refreshVolume()
+        weatherCalendarPaneView.refreshCalendar()
+        handler.removeCallbacks(clockTicker)
+        handler.post(clockTicker)
+        refreshDockPinnedApps()
+        refreshPaneHeaders()
+        scheduleAutoHideHeadersIfEnabled()
+        checkOtaUpdateIfStale()
+    }
+
+    private fun checkOtaUpdateIfStale() {
+        if (otaCheckInFlight) return
+        val now = System.currentTimeMillis()
+        if (now - prefs.lastOtaCheckTimeMs < OtaUpdateManager.AUTO_CHECK_COOLDOWN_MS) return
+
+        otaCheckInFlight = true
+        lifecycleScope.launch {
+            try {
+                OtaUpdateManager.checkForUpdate().onSuccess { info ->
+                    prefs.lastOtaCheckTimeMs = System.currentTimeMillis()
+                    if (info != null &&
+                        !isFinishing &&
+                        !isDestroyed &&
+                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    ) {
+                        activeUpdateDialog?.dismiss()
+                        activeUpdateDialog = UpdateDialog(this@LauncherActivity, info).also { it.show() }
+                    }
+                }
+            } finally {
+                otaCheckInFlight = false
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        mapPaneView.onPauseView()
+        handler.removeCallbacks(clockTicker)
+        handler.removeCallbacks(autoHideHeaderRunnable)
+    }
+
+    override fun onDestroy() {
+        activeUpdateDialog?.dismiss()
+        activeUpdateDialog = null
+        VoiceOverlayManager.onOrbStateChanged = null
+        mapPaneView.onDestroyView()
+        weatherCalendarPaneView.onDestroyView()
+        handler.removeCallbacksAndMessages(null)
+        JidoAccessibilityService.onPaneMissingListener = null
+        JidoAccessibilityService.splitModeActive = false
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableImmersiveMode()
+        carDimens = CarResponsive.compute(this)
+        applyCarDimens()
+        applyAdaptiveOrientation()
+        refreshDockPinnedApps()
+        refreshPaneHeaders()
+        applySplitRatio(prefs.splitRatioPercent, relaunchApps = false)
+    }
+
+    private fun setupWatchdogBridge() {
+        JidoAccessibilityService.onPaneMissingListener = { side, pkg ->
+            if (!PaneModule.isModule(pkg)) {
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        val bounds = getPaneBodyBounds(side)
+                        splitEngine.launchInBounds(pkg, bounds, fromBackground = true)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun syncWatchdogExpectedPackages() {
+        val left = prefs.leftPanePackage
+        val right = prefs.rightPanePackage
+        JidoAccessibilityService.expectedLeftPackage = if (PaneModule.isModule(left)) null else left
+        JidoAccessibilityService.expectedRightPackage = if (PaneModule.isModule(right)) null else right
+    }
+
+    private fun applyCarDimens() {
+        val d = carDimens
+        val rootPad = d.dpToPx(this, d.rootPaddingDp)
+        binding.rootContainer.setPadding(rootPad, rootPad, rootPad, rootPad)
+
+        binding.dockContainer.layoutParams = binding.dockContainer.layoutParams.apply {
+            width = d.dpToPx(this@LauncherActivity, d.dockWidthDp)
+        }
+        val dockPadV = d.dpToPx(this, d.dockPaddingVDp)
+        val dockPadH = d.dpToPx(this, 4)
+        binding.dockContainer.setPadding(dockPadH, dockPadV, dockPadH, dockPadV)
+
+        binding.tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, d.clockTextSp)
+        binding.tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, d.dateTextSp)
+        binding.tvNetType.setTextSize(TypedValue.COMPLEX_UNIT_SP, d.statusTextSp)
+
+        val statusIconPx = d.dpToPx(this, d.statusIconDp)
+        listOf(binding.ivSignal, binding.ivWifi, binding.ivBluetooth).forEach { iv ->
+            iv.layoutParams = iv.layoutParams.apply {
+                width = statusIconPx
+                height = statusIconPx
+            }
+        }
+
+        val utilH = d.dpToPx(this, d.utilBtnHeightDp)
+        listOf(binding.btnOemCar, binding.btnSettings, binding.btnLayout, binding.btnAllApps).forEach { btn ->
+            btn.layoutParams = btn.layoutParams.apply { height = utilH }
+        }
+
+        val headerH = d.dpToPx(this, d.paneHeaderHeightDp)
+        val headerBtn = d.dpToPx(this, d.paneHeaderBtnDp)
+        val titleIcon = d.dpToPx(this, d.paneTitleIconDp)
+        val plusSize = d.dpToPx(this, d.emptyPlusSizeDp)
+
+        listOf(binding.headerLeft, binding.headerRight).forEach { hdr ->
+            hdr.layoutParams = hdr.layoutParams.apply { height = headerH }
+        }
+        listOf(binding.btnBackLeft, binding.btnExpandLeft, binding.btnBackRight, binding.btnExpandRight).forEach { btn ->
+            btn.layoutParams = btn.layoutParams.apply {
+                width = headerBtn
+                height = headerBtn
+            }
+        }
+        listOf(binding.ivIconLeft, binding.ivIconRight).forEach { iv ->
+            iv.layoutParams = iv.layoutParams.apply {
+                width = titleIcon
+                height = titleIcon
+            }
+        }
+        listOf(binding.ivEmptyLeftPlus, binding.ivEmptyRightPlus).forEach { iv ->
+            iv.layoutParams = iv.layoutParams.apply {
+                width = plusSize
+                height = plusSize
+            }
+        }
+        binding.tvTitleLeft.setTextSize(TypedValue.COMPLEX_UNIT_SP, d.paneTitleTextSp)
+        binding.tvTitleRight.setTextSize(TypedValue.COMPLEX_UNIT_SP, d.paneTitleTextSp)
+        binding.tvEmptyLeftHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, d.emptyHintTextSp)
+        binding.tvEmptyRightHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, d.emptyHintTextSp)
+    }
+
+    private fun enableImmersiveMode() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, binding.root)
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    private fun paneLabel(side: PaneSide): String = when {
+        side == PaneSide.LEFT && isPortraitSplit -> "Ô trên"
+        side == PaneSide.RIGHT && isPortraitSplit -> "Ô dưới"
+        side == PaneSide.LEFT -> "Ô trái"
+        else -> "Ô phải"
+    }
+
+    private fun setupDockActions() {
+        binding.btnJidoVoiceOrb.setOnClickListener {
+            triggerJidoTalk()
+        }
+        binding.btnJidoVoiceOrb.setOnLongClickListener { view ->
+            val popup = PopupMenu(this, view)
+            popup.menu.add(0, 0, 0, "Cài đặt trợ lý JidoTalk (Vô-lăng, Bản đồ, Giọng đọc)")
+            popup.menu.add(0, 1, 1, "Dùng JidoTalk tích hợp (mặc định)")
+            popup.menu.add(0, 2, 2, "Liên kết app giọng nói ngoài")
+            popup.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    0 -> startActivity(Intent(this, JidoTalkSettingsActivity::class.java))
+                    1 -> {
+                        prefs.externalVoicePackage = null
+                        Toast.makeText(this, "Đã chuyển về JidoTalk tích hợp", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> openAppPicker("Chọn app giọng nói ngoài") { app ->
+                        prefs.externalVoicePackage = app.packageName
+                        Toast.makeText(this, "Đã liên kết nút JidoTalk với ${app.label}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                true
+            }
+            popup.show()
+            true
+        }
+
+        binding.btnOemCar.setOnClickListener {
+            val oemPkg = prefs.oemCarPackage ?: appRepo.detectOemCarPackage()
+            if (oemPkg != null) {
+                prefs.oemCarPackage = oemPkg
+                openAppFullscreen(oemPkg)
+            } else {
+                Toast.makeText(
+                    this,
+                    "Chưa tìm thấy app Về xe gốc. Nhấn giữ nút này để chọn thủ công.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        binding.btnOemCar.setOnLongClickListener {
+            openAppPicker("Chọn app Về màn hình xe gốc") { item ->
+                prefs.oemCarPackage = item.packageName
+                Toast.makeText(this, "Đã gán nút Về xe: ${item.label}", Toast.LENGTH_SHORT).show()
+            }
+            true
+        }
+
+        binding.btnSettings.setOnClickListener {
+            SettingsDialog(
+                context = this,
+                prefs = prefs,
+                onLayoutPreviewChanged = {
+                    applyDockPosition()
+                    applyActiveTheme()
+                    if (!prefs.autoHideHeaders) {
+                        setHeadersVisible(true, rebindApps = false)
+                    }
+                },
+                onCommitRelaunch = {
+                    scheduleAutoHideHeadersIfEnabled()
+                }
+            ).show()
+        }
+
+        binding.btnLayout.setOnClickListener {
+            LayoutDialog(
+                context = this,
+                prefs = prefs,
+                appRepo = appRepo,
+                onRatioPreview = { ratio ->
+                    expandedSide = null
+                    applyExpandedState()
+                    applySplitRatio(ratio, relaunchApps = false)
+                },
+                onCommitRelaunch = {
+                    relaunchExternalPanesIfAny()
+                },
+                onSwapPanes = {
+                    swapPanes()
+                },
+                onApplyPreset = { preset ->
+                    applyPreset(preset)
+                }
+            ).show()
+        }
+
+        binding.btnAllApps.setOnClickListener {
+            openAllAppsDrawer()
+        }
+    }
+
+    private fun setupPaneControls() {
+        binding.btnBackLeft.setOnClickListener { triggerPaneBack(PaneSide.LEFT) }
+        binding.btnTitleLeft.setOnClickListener { showPaneModulePicker(it, PaneSide.LEFT) }
+        binding.emptyLeft.setOnClickListener {
+            val cur = prefs.leftPanePackage
+            if (!cur.isNullOrBlank() && !PaneModule.isModule(cur)) {
+                launchExternalPane(PaneSide.LEFT)
+            } else {
+                showPaneModulePicker(it, PaneSide.LEFT)
+            }
+        }
+        binding.btnExpandLeft.setOnClickListener { togglePaneFullscreen(PaneSide.LEFT) }
+
+        binding.btnBackRight.setOnClickListener { triggerPaneBack(PaneSide.RIGHT) }
+        binding.btnTitleRight.setOnClickListener { showPaneModulePicker(it, PaneSide.RIGHT) }
+        binding.emptyRight.setOnClickListener {
+            val cur = prefs.rightPanePackage
+            if (!cur.isNullOrBlank() && !PaneModule.isModule(cur)) {
+                launchExternalPane(PaneSide.RIGHT)
+            } else {
+                showPaneModulePicker(it, PaneSide.RIGHT)
+            }
+        }
+        binding.btnExpandRight.setOnClickListener { togglePaneFullscreen(PaneSide.RIGHT) }
+    }
+
+    private fun showPaneModulePicker(anchor: View, side: PaneSide) {
+        val popup = PopupMenu(this, anchor)
+        val hasMvtube = appRepo.getAppItem("com.mvtube.car") != null
+        val hasYoutube = appRepo.getAppItem("com.google.android.youtube") != null
+        popup.menu.add(0, 1, 0, "🗺 Bản đồ GPS & Tốc độ")
+        if (hasMvtube) popup.menu.add(0, 10, 1, "▶ MVtube (Không quảng cáo)")
+        if (hasYoutube) popup.menu.add(0, 11, 2, "▶ YouTube")
+        popup.menu.add(0, 3, 3, "🎵 Điều khiển Nhạc (Media Hub)")
+        popup.menu.add(0, 4, 4, "🎛 Trung tâm điều khiển nhanh")
+        popup.menu.add(0, 5, 5, "🌤 Thời tiết & Âm lịch")
+        popup.menu.add(0, 99, 6, "📱 Mở ứng dụng ngoài...")
+
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> assignAppToPane(PaneModule.MAP.id, side)
+                10 -> openExternalOrAssignPane("com.mvtube.car", side)
+                11 -> openExternalOrAssignPane("com.google.android.youtube", side)
+                3 -> assignAppToPane(PaneModule.MEDIA_HUB.id, side)
+                4 -> assignAppToPane(PaneModule.CONTROL_CENTER.id, side)
+                5 -> assignAppToPane(PaneModule.WEATHER_CALENDAR.id, side)
+                99 -> openAppPicker("Chọn app cho ${paneLabel(side)}") { app ->
+                    openExternalOrAssignPane(app.packageName, side)
+                }
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun openExternalOrAssignPane(packageName: String, side: PaneSide) {
+        if (splitEngine.isFreeformEnabled()) {
+            assignAppToPane(packageName, side)
+        } else {
+            openAppFullscreen(packageName)
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupDividerDragAndDoubleTap() {
+        val gestureDetector = GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    swapPanes()
+                    return true
+                }
+
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (headersCollapsed) {
+                        setHeadersVisible(true, rebindApps = false)
+                        scheduleAutoHideHeadersIfEnabled()
+                    }
+                    return true
+                }
+            }
+        )
+
+        var startCoordinate = 0f
+        var startRatio = 50
+        var isDragging = false
+
+        binding.dividerContainer.setOnTouchListener { _, event ->
+            gestureDetector.onTouchEvent(event)
+            val totalSize = if (isPortraitSplit) {
+                binding.splitContainer.height.toFloat()
+            } else {
+                binding.splitContainer.width.toFloat()
+            }
+            if (totalSize <= 0f) return@setOnTouchListener true
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startCoordinate = if (isPortraitSplit) event.rawY else event.rawX
+                    startRatio = prefs.splitRatioPercent
+                    isDragging = false
+                    binding.dividerPill.scaleX = 1.25f
+                    binding.dividerPill.scaleY = 1.1f
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val current = if (isPortraitSplit) event.rawY else event.rawX
+                    val delta = current - startCoordinate
+                    if (abs(delta) > 12f) isDragging = true
+                    if (isDragging) {
+                        val deltaPercent = ((delta / totalSize) * 100f).toInt()
+                        applySplitRatio((startRatio + deltaPercent).coerceIn(30, 70), relaunchApps = false)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    binding.dividerPill.scaleX = 1f
+                    binding.dividerPill.scaleY = 1f
+                    if (isDragging) {
+                        val snapped = snapRatio(getCurrentLeftWeightPercent())
+                        prefs.splitRatioPercent = snapped
+                        applySplitRatio(snapped, relaunchApps = true)
+                    }
+                    isDragging = false
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun snapRatio(raw: Int): Int =
+        listOf(30, 40, 50, 60, 70).minByOrNull { abs(it - raw) } ?: raw.coerceIn(30, 70)
+
+    private fun getCurrentLeftWeightPercent(): Int {
+        val lp = binding.paneLeft.layoutParams as LinearLayout.LayoutParams
+        return lp.weight.toInt().coerceIn(30, 70)
+    }
+
+    private fun applyDockPosition() {
+        val dock = binding.dockContainer
+        val split = binding.splitContainer
+        binding.rootContainer.removeAllViews()
+
+        val splitLp = split.layoutParams as LinearLayout.LayoutParams
+        if (prefs.dockPosition == DockPosition.LEFT) {
+            splitLp.marginStart = dp(6)
+            splitLp.marginEnd = 0
+            binding.rootContainer.addView(dock)
+            binding.rootContainer.addView(split)
+        } else {
+            splitLp.marginStart = 0
+            splitLp.marginEnd = dp(6)
+            binding.rootContainer.addView(split)
+            binding.rootContainer.addView(dock)
+        }
+        split.layoutParams = splitLp
+    }
+
+    private fun applyAdaptiveOrientation() {
+        isPortraitSplit = carDimens.isPortrait
+        binding.splitContainer.orientation =
+            if (isPortraitSplit) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+
+        val dividerLp = binding.dividerContainer.layoutParams as LinearLayout.LayoutParams
+        val pillLp = binding.dividerPill.layoutParams
+        val thickPx = carDimens.dpToPx(this, carDimens.dividerThicknessDp)
+        val pillLenPx = carDimens.dpToPx(this, carDimens.dividerPillLengthDp)
+        if (isPortraitSplit) {
+            dividerLp.width = LinearLayout.LayoutParams.MATCH_PARENT
+            dividerLp.height = thickPx
+            pillLp.width = pillLenPx
+            pillLp.height = dp(5)
+        } else {
+            dividerLp.width = thickPx
+            dividerLp.height = LinearLayout.LayoutParams.MATCH_PARENT
+            pillLp.width = dp(5)
+            pillLp.height = pillLenPx
+        }
+        binding.dividerContainer.layoutParams = dividerLp
+        binding.dividerPill.layoutParams = pillLp
+    }
+
+    private fun applySplitRatio(leftPercent: Int, relaunchApps: Boolean) {
+        val clamped = leftPercent.coerceIn(30, 70)
+        val rightPercent = 100 - clamped
+        val leftLp = binding.paneLeft.layoutParams as LinearLayout.LayoutParams
+        val rightLp = binding.paneRight.layoutParams as LinearLayout.LayoutParams
+
+        if (isPortraitSplit) {
+            leftLp.width = LinearLayout.LayoutParams.MATCH_PARENT
+            leftLp.height = 0
+            rightLp.width = LinearLayout.LayoutParams.MATCH_PARENT
+            rightLp.height = 0
+        } else {
+            leftLp.width = 0
+            leftLp.height = LinearLayout.LayoutParams.MATCH_PARENT
+            rightLp.width = 0
+            rightLp.height = LinearLayout.LayoutParams.MATCH_PARENT
+        }
+        leftLp.weight = clamped.toFloat()
+        rightLp.weight = rightPercent.toFloat()
+
+        binding.paneLeft.layoutParams = leftLp
+        binding.paneRight.layoutParams = rightLp
+
+        if (relaunchApps) relaunchExternalPanesIfAny()
+    }
+
+    private fun relaunchExternalPanesIfAny() {
+        val hasExternal = (!prefs.leftPanePackage.isNullOrBlank() && !PaneModule.isModule(prefs.leftPanePackage)) ||
+            (!prefs.rightPanePackage.isNullOrBlank() && !PaneModule.isModule(prefs.rightPanePackage))
+        if (!hasExternal || !splitEngine.isFreeformEnabled()) return
+
+        binding.splitContainer.requestLayout()
+        binding.splitContainer.doOnNextLayout {
+            if (!PaneModule.isModule(prefs.leftPanePackage)) launchExternalPane(PaneSide.LEFT)
+            if (!PaneModule.isModule(prefs.rightPanePackage)) {
+                handler.postDelayed({ launchExternalPane(PaneSide.RIGHT) }, 160L)
+            }
+        }
+    }
+
+    private fun refreshDockPinnedApps() {
+        val container = binding.pinnedAppsContainer
+        container.removeAllViews()
+
+        val rawPinned = prefs.getPinnedApps()
+        val validPinned = rawPinned.filter { appRepo.getAppItem(it) != null }
+        if (validPinned.size != rawPinned.size) prefs.savePinnedApps(validPinned)
+
+        val slotSize = carDimens.dpToPx(this, carDimens.pinnedSlotDp)
+        val marginV = carDimens.dpToPx(this, carDimens.pinnedSlotMarginDp)
+
+        validPinned.forEach { pkg ->
+            val app = appRepo.getAppItem(pkg) ?: return@forEach
+            val iv = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(slotSize, slotSize).apply {
+                    topMargin = marginV
+                    bottomMargin = marginV
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+                setBackgroundResource(R.drawable.bg_dock_slot)
+                setPadding(dp(5), dp(5), dp(5), dp(5))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setImageDrawable(app.icon)
+                setOnClickListener { openAppFullscreen(pkg) }
+                setOnLongClickListener { view ->
+                    val popup = PopupMenu(this@LauncherActivity, view)
+                    popup.menu.add(0, 1, 0, "Mở toàn màn hình")
+                    popup.menu.add(0, 2, 1, "Bỏ ghim khỏi Dock")
+                    popup.setOnMenuItemClickListener { item ->
+                        when (item.itemId) {
+                            1 -> openAppFullscreen(pkg)
+                            2 -> {
+                                prefs.removePinnedApp(pkg)
+                                refreshDockPinnedApps()
+                            }
+                        }
+                        true
+                    }
+                    popup.show()
+                    true
+                }
+            }
+            container.addView(iv)
+        }
+
+        if (validPinned.size < PrefsManager.MAX_PINNED_APPS) {
+            val addBtn = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(slotSize, slotSize).apply {
+                    topMargin = marginV
+                    bottomMargin = marginV
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+                setBackgroundResource(R.drawable.bg_dock_slot)
+                setPadding(dp(11), dp(11), dp(11), dp(11))
+                setImageResource(R.drawable.ic_plus)
+                setOnClickListener {
+                    openAppPicker("Ghim ứng dụng lên Dock") { item ->
+                        prefs.addPinnedApp(item.packageName)
+                        refreshDockPinnedApps()
+                    }
+                }
+            }
+            container.addView(addBtn)
+        }
+    }
+
+    private fun refreshPaneHeaders() {
+        updateSinglePaneHeader(PaneSide.LEFT, prefs.leftPanePackage)
+        updateSinglePaneHeader(PaneSide.RIGHT, prefs.rightPanePackage)
+    }
+
+    private fun updateSinglePaneHeader(side: PaneSide, value: String?) {
+        val tvTitle = if (side == PaneSide.LEFT) binding.tvTitleLeft else binding.tvTitleRight
+        val ivIcon = if (side == PaneSide.LEFT) binding.ivIconLeft else binding.ivIconRight
+        val tvHint = if (side == PaneSide.LEFT) binding.tvEmptyLeftHint else binding.tvEmptyRightHint
+
+        val mod = PaneModule.fromId(value)
+        if (mod != null) {
+            tvTitle.text = "${mod.displayName} ▾"
+            ivIcon.visibility = View.GONE
+            return
+        }
+
+        if (!value.isNullOrBlank()) {
+            val app = appRepo.getAppItem(value)
+            tvTitle.text = "${app?.label ?: value} ▾"
+            ivIcon.setImageDrawable(app?.icon)
+            ivIcon.visibility = if (app?.icon != null) View.VISIBLE else View.GONE
+            tvHint.text = "Chạm để mở lại ${app?.label ?: value}"
+        } else {
+            tvTitle.text = "${paneLabel(side)} ▾"
+            ivIcon.visibility = View.GONE
+            tvHint.text = getString(R.string.choose_app_for_pane)
+        }
+    }
+
+    private fun assignAppToPane(value: String, side: PaneSide) {
+        val opposite = if (side == PaneSide.LEFT) prefs.rightPanePackage else prefs.leftPanePackage
+        if (value == opposite) {
+            swapPanes()
+            return
+        }
+        if (side == PaneSide.LEFT) prefs.leftPanePackage = value else prefs.rightPanePackage = value
+        syncWatchdogExpectedPackages()
+        mountBuiltInPanes()
+        if (!PaneModule.isModule(value) && splitEngine.isFreeformEnabled()) {
+            binding.splitContainer.post { launchExternalPane(side) }
+        }
+    }
+
+    private fun swapPanes() {
+        val oldLeft = prefs.leftPanePackage
+        val oldRight = prefs.rightPanePackage
+        prefs.leftPanePackage = oldRight
+        prefs.rightPanePackage = oldLeft
+        expandedSide = null
+        applyExpandedState()
+        syncWatchdogExpectedPackages()
+        mountBuiltInPanes()
+        relaunchExternalPanesIfAny()
+    }
+
+    private fun applyPreset(preset: SplitPreset) {
+        prefs.leftPanePackage = preset.leftPackage.ifBlank { PaneModule.MAP.id }
+        prefs.rightPanePackage = preset.rightPackage.ifBlank { PaneModule.MEDIA_HUB.id }
+        prefs.splitRatioPercent = preset.leftRatioPercent
+        expandedSide = null
+        applyExpandedState()
+        syncWatchdogExpectedPackages()
+        mountBuiltInPanes()
+        applySplitRatio(preset.leftRatioPercent, relaunchApps = true)
+    }
+
+    private fun launchExternalPane(side: PaneSide) {
+        val pkg = if (side == PaneSide.LEFT) prefs.leftPanePackage else prefs.rightPanePackage
+        if (pkg.isNullOrBlank() || PaneModule.isModule(pkg)) return
+        splitEngine.launchInBounds(pkg, getPaneBodyBounds(side))
+    }
+
+    private fun getPaneBodyBounds(side: PaneSide): Rect {
+        val targetView = if (side == PaneSide.LEFT) binding.bodyLeft else binding.bodyRight
+        val loc = IntArray(2)
+        targetView.getLocationOnScreen(loc)
+        return Rect(loc[0], loc[1], loc[0] + targetView.width, loc[1] + targetView.height)
+    }
+
+    private fun triggerPaneBack(side: PaneSide) {
+        val value = if (side == PaneSide.LEFT) prefs.leftPanePackage else prefs.rightPanePackage
+        if (PaneModule.isModule(value)) {
+            if (expandedSide == side) togglePaneFullscreen(side)
+            return
+        }
+        JidoAccessibilityService.instance?.performBackInPane(getPaneBodyBounds(side))
+    }
+
+    private fun togglePaneFullscreen(side: PaneSide) {
+        val value = if (side == PaneSide.LEFT) prefs.leftPanePackage else prefs.rightPanePackage
+        if (value.isNullOrBlank()) {
+            showPaneModulePicker(
+                if (side == PaneSide.LEFT) binding.btnTitleLeft else binding.btnTitleRight,
+                side
+            )
+            return
+        }
+
+        // Built-in modules expand seamlessly in-place with ZERO video reload!
+        if (PaneModule.isModule(value)) {
+            expandedSide = if (expandedSide == side) null else side
+            applyExpandedState()
+            return
+        }
+
+        openAppFullscreen(value)
+    }
+
+    private fun applyExpandedState() {
+        when (expandedSide) {
+            PaneSide.LEFT -> {
+                binding.paneLeft.visibility = View.VISIBLE
+                binding.dividerContainer.visibility = View.GONE
+                binding.paneRight.visibility = View.GONE
+            }
+            PaneSide.RIGHT -> {
+                binding.paneLeft.visibility = View.GONE
+                binding.dividerContainer.visibility = View.GONE
+                binding.paneRight.visibility = View.VISIBLE
+            }
+            null -> {
+                binding.paneLeft.visibility = View.VISIBLE
+                binding.dividerContainer.visibility = View.VISIBLE
+                binding.paneRight.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun openAppFullscreen(packageName: String) {
+        JidoAccessibilityService.splitModeActive = false
+        FloatingChromeService.show(this)
+        splitEngine.launchFullscreen(packageName)
+    }
+
+    private fun openAllAppsDrawer() {
+        AppDrawerDialog(
+            context = this,
+            appRepo = appRepo,
+            onOpenFullscreen = { item -> openAppFullscreen(item.packageName) },
+            onAssignToPane = { item, side ->
+                if (splitEngine.isFreeformEnabled()) {
+                    assignAppToPane(item.packageName, side)
+                } else {
+                    openAppFullscreen(item.packageName)
+                }
+            },
+            onPinToDock = { item ->
+                prefs.addPinnedApp(item.packageName)
+                refreshDockPinnedApps()
+                Toast.makeText(this, "Đã ghim ${item.label} lên Dock", Toast.LENGTH_SHORT).show()
+            }
+        ).show()
+    }
+
+    private fun openAppPicker(title: String, onPicked: (com.jido.drive.model.AppItem) -> Unit) {
+        AppDrawerDialog(
+            context = this,
+            appRepo = appRepo,
+            pickerTitle = title,
+            onAppPicked = onPicked,
+            onOpenFullscreen = {},
+            onAssignToPane = { _, _ -> },
+            onPinToDock = {}
+        ).show()
+    }
+
+    private fun scheduleAutoHideHeadersIfEnabled() {
+        handler.removeCallbacks(autoHideHeaderRunnable)
+        if (prefs.autoHideHeaders) {
+            handler.postDelayed(autoHideHeaderRunnable, 4000L)
+        }
+    }
+
+    private fun setHeadersVisible(visible: Boolean, rebindApps: Boolean) {
+        headersCollapsed = !visible
+        val vis = if (visible) View.VISIBLE else View.GONE
+        binding.headerLeft.visibility = vis
+        binding.headerRight.visibility = vis
+        if (rebindApps) relaunchExternalPanesIfAny()
+    }
+
+    private fun updateClockAndStatus() {
+        val cal = Calendar.getInstance()
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val dayMonthFmt = SimpleDateFormat("dd/MM", Locale.getDefault())
+        val dow = when (cal.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.SUNDAY -> "CN"
+            Calendar.MONDAY -> "T2"
+            Calendar.TUESDAY -> "T3"
+            Calendar.WEDNESDAY -> "T4"
+            Calendar.THURSDAY -> "T5"
+            Calendar.FRIDAY -> "T6"
+            Calendar.SATURDAY -> "T7"
+            else -> ""
+        }
+        binding.tvClock.text = timeFmt.format(cal.time)
+        binding.tvDate.text = "$dow ${dayMonthFmt.format(cal.time)}"
+        binding.tvLunarDate.text = LunarCalendarUtil.today().shortLabel()
+
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            val hasWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            val hasCell = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+            binding.ivWifi.alpha = if (hasWifi) 1f else 0.25f
+            binding.ivSignal.alpha = if (hasCell) 1f else 0.35f
+            binding.tvNetType.text = if (hasCell) "4G" else if (hasWifi) "WF" else "--"
+        } catch (_: Exception) {
+        }
+
+        try {
+            val bm = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+            val btOn = bm.adapter?.isEnabled == true
+            binding.ivBluetooth.alpha = if (btOn) 1f else 0.25f
+        } catch (_: Exception) {
+            binding.ivBluetooth.alpha = 0.5f
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        const val EXTRA_RESTORE_SPLIT = "extra_restore_split"
+        const val EXTRA_FROM_BOOT = "extra_from_boot"
+    }
+}

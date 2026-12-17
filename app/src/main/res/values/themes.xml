@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.JidoDrive" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/accent_blue</item>
+        <item name="colorPrimaryVariant">@color/accent_blue_dark</item>
+        <item name="colorSecondary">@color/accent_gold</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:windowBackground">@color/bg_root</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+
+    <style name="Theme.JidoDrive.Dialog" parent="ThemeOverlay.MaterialComponents.Dialog">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.65</item>
+    </style>
+
+    <!-- JidoTalk Voice Assistant themes -->
+    <style name="Theme.JidoTalk" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/jidotalk_primary</item>
+        <item name="colorPrimaryContainer">@color/jidotalk_surface_tint</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="android:statusBarColor">@color/jidotalk_primary_dark</item>
+        <item name="android:navigationBarColor">@color/jidotalk_primary_dark</item>
+    </style>
+
+    <style name="Theme.JidoTalk.NoDisplay" parent="android:Theme.NoDisplay" />
+
+    <style name="Theme.JidoTalk.Transparent" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="TextAppearance.JidoTalk.Headline" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="android:textColor">@color/jidotalk_primary_dark</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.JidoTalk.Status" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textColor">@color/jidotalk_text_secondary</item>
+    </style>
+</resources>

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/jido_bg_deep">
+
+    <!-- Fullscreen night highway light-trails background -->
+    <ImageView
+        android:id="@+id/ivSplashBg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:src="@drawable/bg_jido_splash" />
+
+    <!-- Centered Jido Drive Emblem + Taglines (positioned in upper 62% above highway trails) -->
+    <LinearLayout
+        android:id="@+id/splashBrandContainer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal|top"
+        android:layout_marginTop="42dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:alpha="0">
+
+        <ImageView
+            android:id="@+id/ivSplashLogo"
+            android:layout_width="164dp"
+            android:layout_height="164dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/jido_splash_logo" />
+
+        <TextView
+            android:id="@+id/tvTaglineVi"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Bạn nói. Xe làm."
+            android:textColor="#F8FAFC"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvTaglineEn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:letterSpacing="0.22"
+            android:text="SPEAK. DRIVE. DONE."
+            android:textColor="#93C5FD"
+            android:textSize="11sp" />
+    </LinearLayout>
+</FrameLayout>

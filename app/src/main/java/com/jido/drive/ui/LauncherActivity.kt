@@ -42,11 +42,15 @@ import com.jido.drive.data.PrefsManager
 import com.jido.drive.databinding.ActivityLauncherBinding
 import com.jido.drive.engine.SplitWindowEngine
 import com.jido.drive.extension.OtaUpdateManager
+import com.jido.drive.model.AppCluster
 import com.jido.drive.model.DockPosition
 import com.jido.drive.model.JidoThemePreset
 import com.jido.drive.model.PaneModule
 import com.jido.drive.model.PaneSide
+import com.jido.drive.model.SplitLayoutMode
 import com.jido.drive.model.SplitPreset
+import com.jido.drive.model.UiDensityMode
+import com.jido.drive.panes.AnalogClockPaneView
 import com.jido.drive.panes.ControlCenterPaneView
 import com.jido.drive.panes.MapPaneView
 import com.jido.drive.panes.MediaHubPaneView
@@ -80,6 +84,7 @@ class LauncherActivity : AppCompatActivity() {
     // Built-in live All-in-One pane views (run natively with ZERO Freeform required!)
     private lateinit var mapPaneView: MapPaneView
     private lateinit var mediaHubPaneView: MediaHubPaneView
+    private lateinit var analogClockPaneView: AnalogClockPaneView
     private lateinit var controlCenterPaneView: ControlCenterPaneView
     private lateinit var weatherCalendarPaneView: WeatherCalendarPaneView
 
@@ -167,7 +172,7 @@ class LauncherActivity : AppCompatActivity() {
         applyCarDimens()
         applyDockPosition()
         applyAdaptiveOrientation()
-        applySplitRatio(prefs.splitRatioPercent, relaunchApps = false)
+        applyLayoutMode(prefs.splitLayoutMode, relaunchApps = false)
         applyActiveTheme(force = true)
         mountBuiltInPanes()
         updateClockAndStatus()
@@ -214,6 +219,7 @@ class LauncherActivity : AppCompatActivity() {
         )
 
         mediaHubPaneView = MediaHubPaneView(context = this)
+        analogClockPaneView = AnalogClockPaneView(context = this)
 
         controlCenterPaneView = ControlCenterPaneView(
             context = this,
@@ -308,6 +314,11 @@ class LauncherActivity : AppCompatActivity() {
         if (!force && theme == lastAppliedTheme) return
         lastAppliedTheme = theme
 
+        val density = prefs.densityMode
+        val cornerPx = dp(density.cornerRadiusDp).toFloat()
+        val rootPad = dp(density.rootPaddingDp)
+        binding.rootContainer.setPadding(rootPad, rootPad, rootPad, rootPad)
+
         // Ambient wallpaper + frosted veil (CarPlay / LuxCar Glassmorphism)
         if (prefs.wallpaperEnabled) {
             binding.ivWallpaper.visibility = View.VISIBLE
@@ -322,20 +333,20 @@ class LauncherActivity : AppCompatActivity() {
         }
 
         binding.dockContainer.background = GradientDrawable().apply {
-            cornerRadius = dp(22).toFloat()
+            cornerRadius = if (density == UiDensityMode.FLAT) dp(4).toFloat() else (cornerPx + dp(2))
             setColor(theme.dockBg)
             setStroke(dp(1), theme.borderColor)
         }
 
         binding.tvClock.background = GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
+            cornerRadius = if (density == UiDensityMode.FLAT) dp(3).toFloat() else dp(12).toFloat()
             setColor(theme.accentColor)
         }
         binding.tvClock.setTextColor(android.graphics.Color.WHITE)
 
         // Mini Now-Playing Music Pill inside horizontal Dock
         binding.dockMiniMusic.background = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
+            cornerRadius = if (density == UiDensityMode.FLAT) dp(4).toFloat() else dp(16).toFloat()
             setColor(theme.cardBg)
             setStroke(dp(1), theme.borderColor)
         }
@@ -353,7 +364,7 @@ class LauncherActivity : AppCompatActivity() {
 
         val paneFrameBg = {
             GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
+                cornerRadius = cornerPx
                 setColor(theme.paneBg)
                 setStroke(dp(1), theme.borderColor)
             }
@@ -361,8 +372,8 @@ class LauncherActivity : AppCompatActivity() {
         val headerBg = {
             GradientDrawable().apply {
                 cornerRadii = floatArrayOf(
-                    dp(20).toFloat(), dp(20).toFloat(),
-                    dp(20).toFloat(), dp(20).toFloat(),
+                    cornerPx, cornerPx,
+                    cornerPx, cornerPx,
                     0f, 0f, 0f, 0f
                 )
                 setColor(theme.headerBg)
@@ -371,11 +382,14 @@ class LauncherActivity : AppCompatActivity() {
 
         binding.paneLeft.background = paneFrameBg()
         binding.paneRight.background = paneFrameBg()
+        binding.paneSubRight.background = paneFrameBg()
         binding.headerLeft.background = headerBg()
         binding.headerRight.background = headerBg()
+        binding.headerSubRight.background = headerBg()
 
         binding.tvTitleLeft.setTextColor(theme.textPrimary)
         binding.tvTitleRight.setTextColor(theme.textPrimary)
+        binding.tvTitleSubRight.setTextColor(theme.textPrimary)
         binding.tvDate.setTextColor(theme.textSecondary)
         binding.tvLunarDate.setTextColor(theme.accentColor)
         binding.tvNetType.setTextColor(theme.accentColor)
@@ -384,7 +398,8 @@ class LauncherActivity : AppCompatActivity() {
         val iconTint = ColorStateList.valueOf(theme.textPrimary)
         listOf(
             binding.btnOemCar, binding.btnSettings, binding.btnLayout, binding.btnAllApps,
-            binding.btnBackLeft, binding.btnExpandLeft, binding.btnBackRight, binding.btnExpandRight
+            binding.btnBackLeft, binding.btnExpandLeft, binding.btnBackRight, binding.btnExpandRight,
+            binding.btnExpandSubRight
         ).forEach { ImageViewCompat.setImageTintList(it, iconTint) }
 
         val statusTint = ColorStateList.valueOf(theme.accentColor)
@@ -397,8 +412,15 @@ class LauncherActivity : AppCompatActivity() {
             setColor(theme.accentColor)
         }
 
+        if (density.hideHeaders) {
+            setHeadersVisible(false, rebindApps = false)
+        } else if (!prefs.autoHideHeaders) {
+            setHeadersVisible(true, rebindApps = false)
+        }
+
         mapPaneView.applyTheme(theme)
         mediaHubPaneView.applyTheme(theme)
+        analogClockPaneView.applyTheme(theme)
         controlCenterPaneView.applyTheme(theme)
         weatherCalendarPaneView.applyTheme(theme)
     }
@@ -406,6 +428,7 @@ class LauncherActivity : AppCompatActivity() {
     private fun viewForModule(module: PaneModule): View = when (module) {
         PaneModule.MAP -> mapPaneView
         PaneModule.MEDIA_HUB -> mediaHubPaneView
+        PaneModule.ANALOG_CLOCK -> analogClockPaneView
         PaneModule.CONTROL_CENTER -> controlCenterPaneView
         PaneModule.WEATHER_CALENDAR -> weatherCalendarPaneView
     }
@@ -413,12 +436,23 @@ class LauncherActivity : AppCompatActivity() {
     private fun mountBuiltInPanes() {
         mountSide(PaneSide.LEFT, prefs.leftPanePackage)
         mountSide(PaneSide.RIGHT, prefs.rightPanePackage)
+        if (prefs.splitLayoutMode == SplitLayoutMode.THREE_ZONE) {
+            mountSide(PaneSide.SUB_RIGHT, prefs.subRightPanePackage)
+        }
         refreshPaneHeaders()
     }
 
     private fun mountSide(side: PaneSide, value: String?) {
-        val body = if (side == PaneSide.LEFT) binding.bodyLeft else binding.bodyRight
-        val emptyView = if (side == PaneSide.LEFT) binding.emptyLeft else binding.emptyRight
+        val body = when (side) {
+            PaneSide.LEFT -> binding.bodyLeft
+            PaneSide.RIGHT -> binding.bodyRight
+            PaneSide.SUB_RIGHT -> binding.bodySubRight
+        }
+        val emptyView = when (side) {
+            PaneSide.LEFT -> binding.emptyLeft
+            PaneSide.RIGHT -> binding.emptyRight
+            PaneSide.SUB_RIGHT -> null
+        }
 
         // Remove any previously mounted built-in module from this body (keep emptyView intact)
         for (i in body.childCount - 1 downTo 0) {
@@ -432,7 +466,7 @@ class LauncherActivity : AppCompatActivity() {
         if (module != null) {
             val modView = viewForModule(module)
             (modView.parent as? ViewGroup)?.removeView(modView)
-            emptyView.visibility = View.GONE
+            emptyView?.visibility = View.GONE
             body.addView(
                 modView,
                 ViewGroup.LayoutParams(
@@ -441,7 +475,7 @@ class LauncherActivity : AppCompatActivity() {
                 )
             )
         } else {
-            emptyView.visibility = View.VISIBLE
+            emptyView?.visibility = View.VISIBLE
         }
     }
 
@@ -606,6 +640,7 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun paneLabel(side: PaneSide): String = when {
+        side == PaneSide.SUB_RIGHT -> "Ô phụ"
         side == PaneSide.LEFT && isPortraitSplit -> "Ô trên"
         side == PaneSide.RIGHT && isPortraitSplit -> "Ô dưới"
         side == PaneSide.LEFT -> "Ô trái"
@@ -701,10 +736,10 @@ class LauncherActivity : AppCompatActivity() {
                 context = this,
                 prefs = prefs,
                 appRepo = appRepo,
-                onRatioPreview = { ratio ->
+                theme = resolveActiveTheme(),
+                onLayoutModeSelected = { mode ->
                     expandedSide = null
-                    applyExpandedState()
-                    applySplitRatio(ratio, relaunchApps = false)
+                    applyLayoutMode(mode, relaunchApps = false)
                 },
                 onCommitRelaunch = {
                     relaunchExternalPanesIfAny()
@@ -747,35 +782,20 @@ class LauncherActivity : AppCompatActivity() {
             }
         }
         binding.btnExpandRight.setOnClickListener { togglePaneFullscreen(PaneSide.RIGHT) }
+
+        binding.btnTitleSubRight.setOnClickListener { showPaneModulePicker(it, PaneSide.SUB_RIGHT) }
+        binding.btnExpandSubRight.setOnClickListener { togglePaneFullscreen(PaneSide.SUB_RIGHT) }
     }
 
     private fun showPaneModulePicker(anchor: View, side: PaneSide) {
-        val popup = PopupMenu(this, anchor)
-        val hasMvtube = appRepo.getAppItem("com.mvtube.car") != null
-        val hasYoutube = appRepo.getAppItem("com.google.android.youtube") != null
-        popup.menu.add(0, 1, 0, "🗺 Bản đồ GPS & Tốc độ")
-        if (hasMvtube) popup.menu.add(0, 10, 1, "▶ MVtube (Không quảng cáo)")
-        if (hasYoutube) popup.menu.add(0, 11, 2, "▶ YouTube")
-        popup.menu.add(0, 3, 3, "🎵 Điều khiển Nhạc (Media Hub)")
-        popup.menu.add(0, 4, 4, "🎛 Trung tâm điều khiển nhanh")
-        popup.menu.add(0, 5, 5, "🌤 Thời tiết & Âm lịch")
-        popup.menu.add(0, 99, 6, "📱 Mở ứng dụng ngoài...")
-
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> assignAppToPane(PaneModule.MAP.id, side)
-                10 -> openExternalOrAssignPane("com.mvtube.car", side)
-                11 -> openExternalOrAssignPane("com.google.android.youtube", side)
-                3 -> assignAppToPane(PaneModule.MEDIA_HUB.id, side)
-                4 -> assignAppToPane(PaneModule.CONTROL_CENTER.id, side)
-                5 -> assignAppToPane(PaneModule.WEATHER_CALENDAR.id, side)
-                99 -> openAppPicker("Chọn app cho ${paneLabel(side)}") { app ->
-                    openExternalOrAssignPane(app.packageName, side)
-                }
-            }
-            true
-        }
-        popup.show()
+        WidgetPickerDialog(
+            context = this,
+            title = "Chọn Widget / App cho ${paneLabel(side)}",
+            theme = resolveActiveTheme(),
+            appRepo = appRepo,
+            onModuleSelected = { mod -> assignAppToPane(mod.id, side) },
+            onAppSelected = { app -> openExternalOrAssignPane(app.packageName, side) }
+        ).show()
     }
 
     private fun openExternalOrAssignPane(packageName: String, side: PaneSide) {
@@ -870,13 +890,14 @@ class LauncherActivity : AppCompatActivity() {
         root.removeAllViews()
 
         val gap = dp(8)
+        val density = prefs.densityMode
         if (pos.isHorizontal) {
             root.orientation = LinearLayout.VERTICAL
             dock.orientation = LinearLayout.HORIZONTAL
             dock.gravity = Gravity.CENTER_VERTICAL
             dock.setPadding(dp(12), dp(6), dp(12), dp(6))
             dock.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(76)
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(density.dockHeightDp)
             ).apply {
                 topMargin = if (pos == DockPosition.BOTTOM) gap else 0
                 bottomMargin = if (pos == DockPosition.TOP) gap else 0
@@ -888,7 +909,7 @@ class LauncherActivity : AppCompatActivity() {
             binding.pinnedAppsContainer.layoutParams = LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             )
-            binding.dockMiniMusic.visibility = View.VISIBLE
+            binding.dockMiniMusic.visibility = if (density.compactMiniMusic) View.GONE else View.VISIBLE
             binding.statusRow.visibility = View.VISIBLE
 
             if (pos == DockPosition.TOP) {
@@ -955,11 +976,61 @@ class LauncherActivity : AppCompatActivity() {
         binding.dividerPill.layoutParams = pillLp
     }
 
+    private fun applyLayoutMode(mode: SplitLayoutMode, relaunchApps: Boolean) {
+        isPortraitSplit = carDimens.isPortrait || mode == SplitLayoutMode.STACK_TOP_BOTTOM
+        binding.splitContainer.orientation =
+            if (isPortraitSplit) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+
+        val dividerLp = binding.dividerContainer.layoutParams as LinearLayout.LayoutParams
+        val pillLp = binding.dividerPill.layoutParams
+        val thickPx = carDimens.dpToPx(this, carDimens.dividerThicknessDp)
+        val pillLenPx = carDimens.dpToPx(this, carDimens.dividerPillLengthDp)
+        if (isPortraitSplit) {
+            dividerLp.width = LinearLayout.LayoutParams.MATCH_PARENT
+            dividerLp.height = thickPx
+            pillLp.width = pillLenPx
+            pillLp.height = dp(5)
+        } else {
+            dividerLp.width = thickPx
+            dividerLp.height = LinearLayout.LayoutParams.MATCH_PARENT
+            pillLp.width = dp(5)
+            pillLp.height = pillLenPx
+        }
+        binding.dividerContainer.layoutParams = dividerLp
+        binding.dividerPill.layoutParams = pillLp
+
+        when (mode) {
+            SplitLayoutMode.SINGLE_FOCUS -> {
+                binding.paneLeft.visibility = View.VISIBLE
+                binding.dividerContainer.visibility = View.GONE
+                binding.rightColumn.visibility = View.GONE
+            }
+            SplitLayoutMode.THREE_ZONE -> {
+                binding.paneLeft.visibility = View.VISIBLE
+                binding.dividerContainer.visibility = View.VISIBLE
+                binding.rightColumn.visibility = View.VISIBLE
+                binding.paneRight.visibility = View.VISIBLE
+                binding.paneSubRight.visibility = View.VISIBLE
+                applySplitRatio(mode.defaultRatio, relaunchApps = relaunchApps)
+                mountBuiltInPanes()
+            }
+            else -> {
+                binding.paneLeft.visibility = View.VISIBLE
+                binding.dividerContainer.visibility = View.VISIBLE
+                binding.rightColumn.visibility = View.VISIBLE
+                binding.paneRight.visibility = View.VISIBLE
+                binding.paneSubRight.visibility = View.GONE
+                val ratio = if (mode == SplitLayoutMode.STACK_TOP_BOTTOM) 50 else prefs.splitRatioPercent
+                applySplitRatio(ratio, relaunchApps = relaunchApps)
+            }
+        }
+    }
+
     private fun applySplitRatio(leftPercent: Int, relaunchApps: Boolean) {
         val clamped = leftPercent.coerceIn(30, 70)
         val rightPercent = 100 - clamped
         val leftLp = binding.paneLeft.layoutParams as LinearLayout.LayoutParams
-        val rightLp = binding.paneRight.layoutParams as LinearLayout.LayoutParams
+        val rightLp = binding.rightColumn.layoutParams as LinearLayout.LayoutParams
 
         if (isPortraitSplit) {
             leftLp.width = LinearLayout.LayoutParams.MATCH_PARENT
@@ -976,7 +1047,7 @@ class LauncherActivity : AppCompatActivity() {
         rightLp.weight = rightPercent.toFloat()
 
         binding.paneLeft.layoutParams = leftLp
-        binding.paneRight.layoutParams = rightLp
+        binding.rightColumn.layoutParams = rightLp
 
         if (relaunchApps) relaunchExternalPanesIfAny()
     }
@@ -1047,6 +1118,48 @@ class LauncherActivity : AppCompatActivity() {
             container.addView(iv)
         }
 
+        // Render App Clusters (2x2 mini-grid icon tiles on Dock, LuxCar style!)
+        val clusters = prefs.getClusters()
+        val activeTheme = resolveActiveTheme()
+        clusters.forEach { cluster ->
+            val gridTile = android.widget.GridLayout(this).apply {
+                columnCount = 2
+                rowCount = 2
+                layoutParams = LinearLayout.LayoutParams(slotSize, slotSize).apply {
+                    if (isHorizontalDock) {
+                        marginStart = marginPx
+                        marginEnd = marginPx
+                        gravity = Gravity.CENTER_VERTICAL
+                    } else {
+                        topMargin = marginPx
+                        bottomMargin = marginPx
+                        gravity = Gravity.CENTER_HORIZONTAL
+                    }
+                }
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(activeTheme.cardBg)
+                    setStroke(dp(1), activeTheme.accentColor)
+                }
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                val miniSize = ((slotSize - dp(12)) / 2).coerceAtLeast(dp(14))
+                cluster.packages.take(4).forEach { pkg ->
+                    val app = appRepo.getAppItem(pkg)
+                    addView(ImageView(this@LauncherActivity).apply {
+                        setImageDrawable(app?.icon)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        layoutParams = android.widget.GridLayout.LayoutParams().apply {
+                            width = miniSize
+                            height = miniSize
+                            setMargins(dp(1), dp(1), dp(1), dp(1))
+                        }
+                    })
+                }
+                setOnClickListener { v -> showClusterPopup(v, cluster) }
+            }
+            container.addView(gridTile)
+        }
+
         if (validPinned.size < PrefsManager.MAX_PINNED_APPS) {
             val addBtn = ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(slotSize, slotSize).apply {
@@ -1074,9 +1187,30 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
+    private fun showClusterPopup(anchor: View, cluster: AppCluster) {
+        val popup = PopupMenu(this, anchor)
+        cluster.packages.forEachIndexed { idx, pkg ->
+            val lbl = appRepo.getAppItem(pkg)?.label ?: pkg
+            popup.menu.add(0, idx, idx, lbl)
+        }
+        popup.menu.add(0, 999, 99, "Xoá cụm '${cluster.name}'")
+        popup.setOnMenuItemClickListener { item ->
+            if (item.itemId == 999) {
+                prefs.deleteCluster(cluster.id)
+                refreshDockPinnedApps()
+            } else {
+                cluster.packages.getOrNull(item.itemId)?.let { openAppFullscreen(it) }
+            }
+            true
+        }
+        popup.show()
+    }
+
     private fun refreshPaneHeaders() {
         updateSinglePaneHeader(PaneSide.LEFT, prefs.leftPanePackage)
         updateSinglePaneHeader(PaneSide.RIGHT, prefs.rightPanePackage)
+        val subMod = PaneModule.fromId(prefs.subRightPanePackage)
+        binding.tvTitleSubRight.text = "${subMod?.displayName ?: (appRepo.getAppItem(prefs.subRightPanePackage.orEmpty())?.label ?: "Ô phụ")} ▾"
     }
 
     private fun updateSinglePaneHeader(side: PaneSide, value: String?) {
@@ -1105,6 +1239,11 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun assignAppToPane(value: String, side: PaneSide) {
+        if (side == PaneSide.SUB_RIGHT) {
+            prefs.subRightPanePackage = value
+            mountBuiltInPanes()
+            return
+        }
         val opposite = if (side == PaneSide.LEFT) prefs.rightPanePackage else prefs.leftPanePackage
         if (value == opposite) {
             swapPanes()
@@ -1164,10 +1303,18 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun togglePaneFullscreen(side: PaneSide) {
-        val value = if (side == PaneSide.LEFT) prefs.leftPanePackage else prefs.rightPanePackage
+        val value = when (side) {
+            PaneSide.LEFT -> prefs.leftPanePackage
+            PaneSide.RIGHT -> prefs.rightPanePackage
+            PaneSide.SUB_RIGHT -> prefs.subRightPanePackage
+        }
         if (value.isNullOrBlank()) {
             showPaneModulePicker(
-                if (side == PaneSide.LEFT) binding.btnTitleLeft else binding.btnTitleRight,
+                when (side) {
+                    PaneSide.LEFT -> binding.btnTitleLeft
+                    PaneSide.RIGHT -> binding.btnTitleRight
+                    PaneSide.SUB_RIGHT -> binding.btnTitleSubRight
+                },
                 side
             )
             return
@@ -1188,17 +1335,24 @@ class LauncherActivity : AppCompatActivity() {
             PaneSide.LEFT -> {
                 binding.paneLeft.visibility = View.VISIBLE
                 binding.dividerContainer.visibility = View.GONE
-                binding.paneRight.visibility = View.GONE
+                binding.rightColumn.visibility = View.GONE
             }
             PaneSide.RIGHT -> {
                 binding.paneLeft.visibility = View.GONE
                 binding.dividerContainer.visibility = View.GONE
+                binding.rightColumn.visibility = View.VISIBLE
                 binding.paneRight.visibility = View.VISIBLE
+                binding.paneSubRight.visibility = View.GONE
+            }
+            PaneSide.SUB_RIGHT -> {
+                binding.paneLeft.visibility = View.GONE
+                binding.dividerContainer.visibility = View.GONE
+                binding.rightColumn.visibility = View.VISIBLE
+                binding.paneRight.visibility = View.GONE
+                binding.paneSubRight.visibility = View.VISIBLE
             }
             null -> {
-                binding.paneLeft.visibility = View.VISIBLE
-                binding.dividerContainer.visibility = View.VISIBLE
-                binding.paneRight.visibility = View.VISIBLE
+                applyLayoutMode(prefs.splitLayoutMode, relaunchApps = false)
             }
         }
     }
@@ -1253,6 +1407,7 @@ class LauncherActivity : AppCompatActivity() {
         val vis = if (visible) View.VISIBLE else View.GONE
         binding.headerLeft.visibility = vis
         binding.headerRight.visibility = vis
+        binding.headerSubRight.visibility = vis
         if (rebindApps) relaunchExternalPanesIfAny()
     }
 

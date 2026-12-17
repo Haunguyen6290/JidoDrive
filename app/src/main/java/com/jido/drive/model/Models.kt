@@ -4,8 +4,50 @@ import android.graphics.drawable.Drawable
 
 enum class PaneSide {
     LEFT,
-    RIGHT
+    RIGHT,
+    SUB_RIGHT
 }
+
+enum class SplitLayoutMode(val id: String, val label: String, val icon: String, val defaultRatio: Int) {
+    SPLIT_1_2("1_2", "1/3 + 2/3", "▯▮", 33),
+    SPLIT_40_60("40_60", "40 / 60", "▯▮", 40),
+    SPLIT_50_50("50_50", "50 / 50", "▮▮", 50),
+    SPLIT_2_1("2_1", "2/3 + 1/3", "▮▯", 67),
+    THREE_ZONE("3_zone", "3 vùng", "▮◫", 55),
+    STACK_TOP_BOTTOM("top_bottom", "Trên / Dưới", "▬\n▬", 50),
+    SINGLE_FOCUS("single", "Toàn cảnh", "█", 100);
+
+    companion object {
+        fun fromId(id: String?): SplitLayoutMode =
+            entries.firstOrNull { it.id == id } ?: SPLIT_40_60
+    }
+}
+
+enum class UiDensityMode(
+    val id: String,
+    val label: String,
+    val cornerRadiusDp: Int,
+    val rootPaddingDp: Int,
+    val dockHeightDp: Int,
+    val hideHeaders: Boolean,
+    val compactMiniMusic: Boolean
+) {
+    NORMAL("normal", "Thông thường", 20, 10, 76, false, false),
+    COMPACT("compact", "Compact", 14, 6, 64, false, false),
+    MINIMAL("minimal", "Rút gọn", 14, 6, 64, true, true),
+    FLAT("flat", "Kiểu phẳng", 2, 6, 72, false, false);
+
+    companion object {
+        fun fromId(id: String?): UiDensityMode =
+            entries.firstOrNull { it.id == id } ?: NORMAL
+    }
+}
+
+data class AppCluster(
+    val id: String,
+    val name: String,
+    val packages: List<String>
+)
 
 enum class DockPosition(val value: String, val label: String) {
     BOTTOM("bottom", "Dưới"),
@@ -28,6 +70,7 @@ enum class DockPosition(val value: String, val label: String) {
 enum class PaneModule(val id: String, val displayName: String) {
     MAP("mod:map", "Bản đồ GPS"),
     MEDIA_HUB("mod:media", "Điều khiển Nhạc"),
+    ANALOG_CLOCK("mod:clock", "Đồng hồ kim"),
     CONTROL_CENTER("mod:control", "Điều khiển nhanh"),
     WEATHER_CALENDAR("mod:weather", "Thời tiết & Âm lịch");
 

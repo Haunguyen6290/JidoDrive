@@ -2,10 +2,13 @@ package com.jido.drive.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.jido.drive.model.AppCluster
 import com.jido.drive.model.DockPosition
 import com.jido.drive.model.JidoThemePreset
 import com.jido.drive.model.PaneModule
+import com.jido.drive.model.SplitLayoutMode
 import com.jido.drive.model.SplitPreset
+import com.jido.drive.model.UiDensityMode
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -22,6 +25,18 @@ class PrefsManager(context: Context) {
     var rightPanePackage: String?
         get() = prefs.getString(KEY_RIGHT_PKG, PaneModule.MEDIA_HUB.id)
         set(value) = prefs.edit().putString(KEY_RIGHT_PKG, value).apply()
+
+    var subRightPanePackage: String?
+        get() = prefs.getString(KEY_SUB_RIGHT_PKG, PaneModule.ANALOG_CLOCK.id)
+        set(value) = prefs.edit().putString(KEY_SUB_RIGHT_PKG, value).apply()
+
+    var splitLayoutMode: SplitLayoutMode
+        get() = SplitLayoutMode.fromId(prefs.getString(KEY_LAYOUT_MODE, SplitLayoutMode.SPLIT_40_60.id))
+        set(value) = prefs.edit().putString(KEY_LAYOUT_MODE, value.id).apply()
+
+    var densityMode: UiDensityMode
+        get() = UiDensityMode.fromId(prefs.getString(KEY_DENSITY_MODE, UiDensityMode.NORMAL.id))
+        set(value) = prefs.edit().putString(KEY_DENSITY_MODE, value.id).apply()
 
     var themePreset: JidoThemePreset
         get() = JidoThemePreset.fromId(prefs.getString(KEY_THEME_PRESET, JidoThemePreset.BLUR_DARK.id))
@@ -164,10 +179,61 @@ class PrefsManager(context: Context) {
 
     fun getBootPreset(): SplitPreset? = getPresets().firstOrNull { it.isBootDefault }
 
+    fun getClusters(): List<AppCluster> {
+        val raw = prefs.getString(KEY_CLUSTERS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val pkgsArr = obj.optJSONArray("pkgs") ?: return@mapNotNull null
+                val pkgs = (0 until pkgsArr.length()).mapNotNull { j ->
+                    pkgsArr.optString(j).takeIf { it.isNotBlank() }
+                }
+                if (pkgs.isEmpty()) null
+                else AppCluster(
+                    id = obj.optString("id", UUID.randomUUID().toString()),
+                    name = obj.optString("name", "Cụm app"),
+                    packages = pkgs.take(4)
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveClusters(clusters: List<AppCluster>) {
+        val arr = JSONArray()
+        clusters.take(MAX_CLUSTERS).forEach { c ->
+            val pArr = JSONArray()
+            c.packages.take(4).forEach { pArr.put(it) }
+            arr.put(JSONObject().apply {
+                put("id", c.id)
+                put("name", c.name)
+                put("pkgs", pArr)
+            })
+        }
+        prefs.edit().putString(KEY_CLUSTERS, arr.toString()).apply()
+    }
+
+    fun addCluster(name: String, packages: List<String>) {
+        val list = getClusters().toMutableList()
+        list.add(AppCluster(UUID.randomUUID().toString(), name, packages.distinct().take(4)))
+        saveClusters(list)
+    }
+
+    fun deleteCluster(id: String) {
+        saveClusters(getClusters().filterNot { it.id == id })
+    }
+
     companion object {
         const val MAX_PINNED_APPS = 6
+        const val MAX_CLUSTERS = 3
         private const val KEY_LEFT_PKG = "left_pane_pkg"
         private const val KEY_RIGHT_PKG = "right_pane_pkg"
+        private const val KEY_SUB_RIGHT_PKG = "sub_right_pane_pkg"
+        private const val KEY_LAYOUT_MODE = "split_layout_mode"
+        private const val KEY_DENSITY_MODE = "ui_density_mode"
+        private const val KEY_CLUSTERS = "dock_clusters_json"
         private const val KEY_SPLIT_RATIO = "split_ratio_percent"
         private const val KEY_DOCK_POS = "dock_position"
         private const val KEY_AUTO_HIDE_HEADERS = "auto_hide_headers"

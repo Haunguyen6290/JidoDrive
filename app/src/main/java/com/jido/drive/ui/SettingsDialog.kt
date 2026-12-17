@@ -29,6 +29,7 @@ import com.jido.drive.extension.DeviceLicenseGuard
 import com.jido.drive.extension.OtaUpdateManager
 import com.jido.drive.model.DockPosition
 import com.jido.drive.model.JidoThemePreset
+import com.jido.drive.model.UiDensityMode
 import com.jido.drive.service.JidoAccessibilityService
 import com.jido.drive.ui.theme.CarResponsive
 import com.jido.drive.voice.JidoTalkSettingsActivity
@@ -219,9 +220,27 @@ class SettingsDialog(
         }
     }
 
-    // ===== 1. APPEARANCE (19 THEMES + GLASSMORPHISM) =====
+    // ===== 1. APPEARANCE (19 THEMES + 4 DENSITY MODES + GLASSMORPHISM) =====
     private fun buildAppearanceSection() {
         val t = currentTheme
+        contentContainer.addView(makeSectionHeading("MẬT ĐỘ & KIỂU GÓC GIAO DIỆN (4 CHẾ ĐỘ)"))
+        val densityRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        UiDensityMode.entries.forEachIndexed { idx, mode ->
+            densityRow.addView(
+                makeSegmentBtn(mode.label, prefs.densityMode == mode, idx < UiDensityMode.entries.lastIndex) {
+                    prefs.densityMode = mode
+                    renderActiveSection()
+                    onLayoutPreviewChanged()
+                }
+            )
+        }
+        contentContainer.addView(densityRow)
+
         contentContainer.addView(makeSectionHeading("HIỆU ỨNG & TỰ ĐỘNG"))
         contentContainer.addView(
             makeSwitchCard(
@@ -379,7 +398,83 @@ class SettingsDialog(
                 onLayoutPreviewChanged()
             }
         )
+
+        // ===== APP CLUSTERS ON DOCK =====
+        contentContainer.addView(makeSectionHeading("CỤM ỨNG DỤNG TRÊN DOCK (GOM 2–4 APP)"))
+        val clusters = prefs.getClusters()
+        clusters.forEach { c ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(t.cardBg)
+                    setStroke(dp(1), t.borderColor)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+
+                addView(TextView(context).apply {
+                    text = "⊞  ${c.name} (${c.packages.size} app)"
+                    textSize = 13.5f
+                    paint.isFakeBoldText = true
+                    setTextColor(t.textPrimary)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                addView(TextView(context).apply {
+                    text = "Xoá"
+                    textSize = 12.5f
+                    paint.isFakeBoldText = true
+                    setTextColor(0xFFEF4444.toInt())
+                    setPadding(dp(10), dp(4), dp(6), dp(4))
+                    setOnClickListener {
+                        prefs.deleteCluster(c.id)
+                        renderActiveSection()
+                        onLayoutPreviewChanged()
+                    }
+                })
+            }
+            contentContainer.addView(row)
+        }
+
+        if (clusters.size < PrefsManager.MAX_CLUSTERS) {
+            val quickRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+            quickRow.addView(makeSegmentBtn("+ Cụm Bản đồ", false, true) {
+                val navPkgs = listOf("vn.vietmap.live", "com.google.android.apps.maps", "com.gofa.app")
+                    .filter { isPkgInstalled(it) }
+                if (navPkgs.isEmpty()) {
+                    Toast.makeText(context, "Chưa cài Google Maps / Vietmap / GOFA", Toast.LENGTH_SHORT).show()
+                } else {
+                    prefs.addCluster("Bản đồ", navPkgs)
+                    renderActiveSection()
+                    onLayoutPreviewChanged()
+                }
+            })
+            quickRow.addView(makeSegmentBtn("+ Cụm Giải trí", false, false) {
+                val mediaPkgs = listOf("com.mvtube.car", "com.google.android.youtube", "com.spotify.music", "com.zing.mp3")
+                    .filter { isPkgInstalled(it) }
+                if (mediaPkgs.isEmpty()) {
+                    Toast.makeText(context, "Chưa cài MVtube / YouTube / Spotify", Toast.LENGTH_SHORT).show()
+                } else {
+                    prefs.addCluster("Giải trí", mediaPkgs)
+                    renderActiveSection()
+                    onLayoutPreviewChanged()
+                }
+            })
+            contentContainer.addView(quickRow)
+        }
     }
+
+    private fun isPkgInstalled(pkg: String): Boolean = try {
+        context.packageManager.getLaunchIntentForPackage(pkg) != null
+    } catch (_: Exception) { false }
 
     // ===== 3. JIDOTALK VOICE ASSISTANT (INLINE + FULL SCREEN LINK) =====
     private fun buildVoiceSection() {

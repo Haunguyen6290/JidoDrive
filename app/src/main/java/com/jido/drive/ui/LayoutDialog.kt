@@ -4,196 +4,299 @@ import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
+import android.view.Gravity
 import android.view.ViewGroup
 import android.view.Window
+import android.widget.GridLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.jido.drive.R
 import com.jido.drive.data.AppRepository
 import com.jido.drive.data.PrefsManager
-import com.jido.drive.databinding.DialogLayoutBinding
-import com.jido.drive.databinding.ItemPresetBinding
+import com.jido.drive.model.JidoThemePreset
 import com.jido.drive.model.PaneModule
+import com.jido.drive.model.SplitLayoutMode
 import com.jido.drive.model.SplitPreset
-import com.jido.drive.ui.theme.CarResponsive
 
+/**
+ * LuxCar-inspired frosted glass 7-Layout Split-Screen Picker + Saved Presets.
+ */
 class LayoutDialog(
     context: Context,
     private val prefs: PrefsManager,
     private val appRepo: AppRepository,
-    private val onRatioPreview: (Int) -> Unit,
+    private val theme: JidoThemePreset,
+    private val onLayoutModeSelected: (SplitLayoutMode) -> Unit,
     private val onCommitRelaunch: () -> Unit,
     private val onSwapPanes: () -> Unit,
     private val onApplyPreset: (SplitPreset) -> Unit
 ) : Dialog(context, R.style.Theme_JidoDrive_Dialog) {
 
-    private lateinit var binding: DialogLayoutBinding
-    private lateinit var presetAdapter: PresetAdapter
-    private lateinit var ratioButtons: Map<Int, TextView>
-    private var ratioChanged = false
+    private var changed = false
+    private lateinit var layoutGrid: GridLayout
+    private lateinit var presetsCol: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
-        binding = DialogLayoutBinding.inflate(layoutInflater)
-        setContentView(binding.root)
 
-        val dimens = CarResponsive.compute(context)
-        val dm = context.resources.displayMetrics
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                setColor(theme.dockBg)
+                setStroke(dp(1), theme.borderColor)
+            }
+        }
+
+        // Header
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        header.addView(TextView(context).apply {
+            text = "Bố cục chia màn hình (7 kiểu)"
+            textSize = 19f
+            paint.isFakeBoldText = true
+            setTextColor(theme.textPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(TextView(context).apply {
+            text = "✕"
+            textSize = 16f
+            paint.isFakeBoldText = true
+            setTextColor(theme.textPrimary)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(theme.cardBg)
+                setStroke(dp(1), theme.borderColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+            setOnClickListener { dismiss() }
+        })
+        root.addView(header)
+
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        }
+        val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(content)
+
+        // 7 Layout Cards Grid (4 columns)
+        layoutGrid = GridLayout(context).apply {
+            columnCount = 4
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        content.addView(layoutGrid)
+
+        // Quick Action Row: Swap Panes + Save Current Preset
+        val actionRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) }
+        }
+        val btnSwap = makeActionBtn("⇄  Hoán đổi vị trí ô", false) {
+            changed = false
+            onSwapPanes()
+            dismiss()
+        }
+        val btnSave = makeActionBtn("★  Lưu cặp ô hiện tại", true) {
+            val l = prefs.leftPanePackage.orEmpty()
+            val r = prefs.rightPanePackage.orEmpty()
+            if (l.isBlank() && r.isBlank()) {
+                Toast.makeText(context, "Hãy chọn ít nhất 1 ô trước khi lưu", Toast.LENGTH_SHORT).show()
+            } else {
+                prefs.addPreset(l, r, prefs.splitRatioPercent)
+                renderPresets()
+                Toast.makeText(context, "Đã lưu bộ cài sẵn", Toast.LENGTH_SHORT).show()
+            }
+        }
+        actionRow.addView(btnSwap, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) })
+        actionRow.addView(btnSave, LinearLayout.LayoutParams(0, dp(46), 1f))
+        content.addView(actionRow)
+
+        // Saved Presets
+        content.addView(TextView(context).apply {
+            text = "BỘ CÀI SẴN ĐÃ LƯU"
+            textSize = 11.5f
+            paint.isFakeBoldText = true
+            setTextColor(theme.accentColor)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        })
+        presetsCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(presetsCol)
+
+        root.addView(scroll)
+        setContentView(root)
 
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            val dialogW = (dm.widthPixels * dimens.dialogWidthFraction).toInt()
-                .coerceAtMost(dimens.dialogMaxWidthPx)
-            setLayout(dialogW, ViewGroup.LayoutParams.WRAP_CONTENT)
+            val dm = context.resources.displayMetrics
+            val w = (dm.widthPixels * 0.72f).toInt().coerceIn(dp(540), dp(900))
+            val h = (dm.heightPixels * 0.76f).toInt().coerceIn(dp(380), dp(640))
+            setLayout(w, h)
         }
 
-        // Responsive preset list height for COMPACT 800x480 / 1280x480 screens
-        binding.rvPresets.layoutParams = binding.rvPresets.layoutParams.apply {
-            height = (dm.heightPixels * 0.28f).toInt()
-                .coerceIn(dimens.dpToPx(context, 100), dimens.dpToPx(context, 220))
-        }
+        renderLayoutCards()
+        renderPresets()
 
-        binding.tvSwapLabel.text = if (dimens.isPortrait) {
-            "Hoán đổi trên ⇅ dưới"
-        } else {
-            "Hoán đổi trái ⇄ phải"
-        }
-
-        binding.btnCloseLayout.setOnClickListener { dismiss() }
-
-        ratioButtons = mapOf(
-            30 to binding.btnRatio30,
-            40 to binding.btnRatio40,
-            50 to binding.btnRatio50,
-            60 to binding.btnRatio60,
-            70 to binding.btnRatio70
-        )
-
-        ratioButtons.forEach { (ratio, tv) ->
-            tv.setOnClickListener {
-                prefs.splitRatioPercent = ratio
-                highlightRatio(ratio)
-                ratioChanged = true
-                onRatioPreview(ratio)
-            }
-        }
-        highlightRatio(prefs.splitRatioPercent)
-
-        binding.btnSwapPanes.setOnClickListener {
-            ratioChanged = false
-            dismiss()
-            onSwapPanes()
-        }
-
-        binding.btnSavePreset.setOnClickListener {
-            val left = prefs.leftPanePackage.orEmpty()
-            val right = prefs.rightPanePackage.orEmpty()
-            if (left.isBlank() && right.isBlank()) {
-                Toast.makeText(context, "Hãy chọn ít nhất 1 ứng dụng trước khi lưu", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            prefs.addPreset(left, right, prefs.splitRatioPercent)
-            refreshPresets()
-            Toast.makeText(context, "Đã lưu bộ cài sẵn!", Toast.LENGTH_SHORT).show()
-        }
-
-        presetAdapter = PresetAdapter(
-            appRepo = appRepo,
-            onApply = { preset ->
-                ratioChanged = false
-                dismiss()
-                onApplyPreset(preset)
-            },
-            onToggleStar = { preset ->
-                prefs.toggleBootPreset(preset.id)
-                refreshPresets()
-            },
-            onDelete = { preset ->
-                prefs.deletePreset(preset.id)
-                refreshPresets()
-            }
-        )
-
-        binding.rvPresets.layoutManager = LinearLayoutManager(context)
-        binding.rvPresets.adapter = presetAdapter
-        refreshPresets()
-
-        // Relaunch Freeform windows only after dialog closes so they never cover the dialog
         setOnDismissListener {
-            if (ratioChanged) {
-                onCommitRelaunch()
+            if (changed) onCommitRelaunch()
+        }
+    }
+
+    private fun renderLayoutCards() {
+        layoutGrid.removeAllViews()
+        val active = prefs.splitLayoutMode
+        SplitLayoutMode.entries.forEachIndexed { idx, mode ->
+            val selected = mode == active
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    setColor(if (selected) theme.accentColor else theme.cardBg)
+                    setStroke(dp(1), if (selected) Color.TRANSPARENT else theme.borderColor)
+                }
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = dp(82)
+                    columnSpec = GridLayout.spec(idx % 4, 1f)
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                }
+                addView(TextView(context).apply {
+                    text = mode.icon
+                    textSize = 18f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (selected) Color.WHITE else theme.accentColor)
+                })
+                addView(TextView(context).apply {
+                    text = mode.label
+                    textSize = 13f
+                    paint.isFakeBoldText = true
+                    gravity = Gravity.CENTER
+                    setTextColor(if (selected) Color.WHITE else theme.textPrimary)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(4) }
+                })
+                setOnClickListener {
+                    prefs.splitLayoutMode = mode
+                    if (mode.defaultRatio in 30..70) {
+                        prefs.splitRatioPercent = mode.defaultRatio
+                    }
+                    changed = true
+                    renderLayoutCards()
+                    onLayoutModeSelected(mode)
+                }
             }
+            layoutGrid.addView(card)
         }
     }
 
-    private fun highlightRatio(selected: Int) {
-        val closest = ratioButtons.keys.minByOrNull { kotlin.math.abs(it - selected) } ?: 50
-        ratioButtons.forEach { (ratio, tv) ->
-            tv.setBackgroundResource(
-                if (ratio == closest) R.drawable.bg_btn_primary else R.drawable.bg_btn_outline
-            )
+    private fun renderPresets() {
+        presetsCol.removeAllViews()
+        val presets = prefs.getPresets()
+        if (presets.isEmpty()) {
+            presetsCol.addView(TextView(context).apply {
+                text = "Chưa có bộ cài sẵn. Nhấn 'Lưu cặp ô hiện tại' để mở nhanh chỉ 1 chạm."
+                textSize = 12.5f
+                setTextColor(theme.textSecondary)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+            })
+            return
+        }
+        presets.forEach { preset ->
+            val leftName = resolveLabel(preset.leftPackage)
+            val rightName = resolveLabel(preset.rightPackage)
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(10), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(theme.cardBg)
+                    setStroke(dp(1), theme.borderColor)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+
+                addView(TextView(context).apply {
+                    text = "$leftName  +  $rightName  (${preset.leftRatioPercent}:${preset.rightRatioPercent})"
+                    textSize = 13.5f
+                    paint.isFakeBoldText = true
+                    setTextColor(theme.textPrimary)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                addView(TextView(context).apply {
+                    text = if (preset.isBootDefault) "★" else "☆"
+                    textSize = 18f
+                    setTextColor(if (preset.isBootDefault) 0xFFF5B731.toInt() else theme.textSecondary)
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                    setOnClickListener {
+                        prefs.toggleBootPreset(preset.id)
+                        renderPresets()
+                    }
+                })
+                addView(TextView(context).apply {
+                    text = "✕"
+                    textSize = 14f
+                    setTextColor(0xFFEF4444.toInt())
+                    setPadding(dp(10), dp(4), dp(8), dp(4))
+                    setOnClickListener {
+                        prefs.deleteCluster(preset.id)
+                        prefs.deletePreset(preset.id)
+                        renderPresets()
+                    }
+                })
+                setOnClickListener {
+                    changed = false
+                    onApplyPreset(preset)
+                    dismiss()
+                }
+            }
+            presetsCol.addView(row)
         }
     }
 
-    private fun refreshPresets() {
-        val list = prefs.getPresets()
-        presetAdapter.submit(list)
-        binding.tvNoPresets.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
-        binding.rvPresets.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
+    private fun resolveLabel(pkg: String): String {
+        PaneModule.fromId(pkg)?.let { return it.displayName }
+        return appRepo.getAppItem(pkg)?.label ?: pkg.ifBlank { "Trống" }
     }
 
-    private class PresetAdapter(
-        private val appRepo: AppRepository,
-        private val onApply: (SplitPreset) -> Unit,
-        private val onToggleStar: (SplitPreset) -> Unit,
-        private val onDelete: (SplitPreset) -> Unit
-    ) : RecyclerView.Adapter<PresetAdapter.VH>() {
-
-        private var items: List<SplitPreset> = emptyList()
-
-        inner class VH(val binding: ItemPresetBinding) : RecyclerView.ViewHolder(binding.root)
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val b = ItemPresetBinding.inflate(LayoutInflater.from(parent.context), parent, false)
-            return VH(b)
+    private fun makeActionBtn(label: String, primary: Boolean, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            textSize = 13.5f
+            paint.isFakeBoldText = true
+            gravity = Gravity.CENTER
+            setTextColor(if (primary) Color.WHITE else theme.textPrimary)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(if (primary) theme.accentColor else theme.cardBg)
+                setStroke(dp(1), if (primary) Color.TRANSPARENT else theme.borderColor)
+            }
+            setOnClickListener { onClick() }
         }
 
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val p = items[position]
-            val leftLabel = PaneModule.fromId(p.leftPackage)?.displayName
-                ?: appRepo.getAppLabel(p.leftPackage).ifBlank { "Trống" }
-            val rightLabel = PaneModule.fromId(p.rightPackage)?.displayName
-                ?: appRepo.getAppLabel(p.rightPackage).ifBlank { "Trống" }
-
-            val leftIcon = appRepo.getAppIcon(p.leftPackage)
-            val rightIcon = appRepo.getAppIcon(p.rightPackage)
-            if (leftIcon != null) holder.binding.ivPresetLeft.setImageDrawable(leftIcon)
-            else holder.binding.ivPresetLeft.setImageResource(R.drawable.jido_orb_idle)
-            if (rightIcon != null) holder.binding.ivPresetRight.setImageDrawable(rightIcon)
-            else holder.binding.ivPresetRight.setImageResource(R.drawable.jido_orb_idle)
-            holder.binding.tvPresetTitle.text = "$leftLabel  |  $rightLabel"
-            val bootTag = if (p.isBootDefault) " · mở khi bật máy" else ""
-            holder.binding.tvPresetMeta.text = "${p.leftRatioPercent}:${p.rightRatioPercent}$bootTag"
-            holder.binding.btnPresetStar.setImageResource(
-                if (p.isBootDefault) R.drawable.ic_star else R.drawable.ic_star_outline
-            )
-
-            holder.binding.root.setOnClickListener { onApply(p) }
-            holder.binding.btnPresetStar.setOnClickListener { onToggleStar(p) }
-            holder.binding.btnPresetDelete.setOnClickListener { onDelete(p) }
-        }
-
-        override fun getItemCount(): Int = items.size
-
-        fun submit(newItems: List<SplitPreset>) {
-            items = newItems
-            notifyDataSetChanged()
-        }
-    }
+    private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 }

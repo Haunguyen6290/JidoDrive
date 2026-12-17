@@ -913,6 +913,12 @@ class LauncherActivity : AppCompatActivity() {
             )
             binding.dockMiniMusic.visibility = if (density.compactMiniMusic) View.GONE else View.VISIBLE
             binding.statusRow.visibility = View.VISIBLE
+            binding.dateLunarRow.orientation = LinearLayout.HORIZONTAL
+            (binding.tvLunarDate.layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(4)
+            binding.tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            binding.tvClock.setPadding(dp(10), dp(2), dp(10), dp(2))
+            binding.tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            binding.tvLunarDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
 
             if (pos == DockPosition.TOP) {
                 root.addView(dock)
@@ -942,6 +948,12 @@ class LauncherActivity : AppCompatActivity() {
             )
             binding.dockMiniMusic.visibility = View.GONE
             binding.statusRow.visibility = View.VISIBLE
+            binding.dateLunarRow.orientation = LinearLayout.VERTICAL
+            (binding.tvLunarDate.layoutParams as? LinearLayout.LayoutParams)?.marginStart = 0
+            binding.tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            binding.tvClock.setPadding(dp(6), dp(2), dp(6), dp(2))
+            binding.tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            binding.tvLunarDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
 
             if (pos == DockPosition.LEFT) {
                 root.addView(dock)
@@ -1077,8 +1089,14 @@ class LauncherActivity : AppCompatActivity() {
         if (validPinned.size != rawPinned.size) prefs.savePinnedApps(validPinned)
 
         val isHorizontalDock = prefs.dockPosition.isHorizontal
-        val slotSize = if (isHorizontalDock) dp(50) else carDimens.dpToPx(this, carDimens.pinnedSlotDp)
-        val marginPx = if (isHorizontalDock) dp(6) else carDimens.dpToPx(this, carDimens.pinnedSlotMarginDp)
+        val screenH = resources.displayMetrics.heightPixels / resources.displayMetrics.density
+        val slotSize = if (isHorizontalDock) {
+            dp(48)
+        } else {
+            val vertDp = if (screenH < 560f) 34 else 40
+            dp(vertDp)
+        }
+        val marginPx = if (isHorizontalDock) dp(6) else dp(3)
 
         validPinned.forEach { pkg ->
             val app = appRepo.getAppItem(pkg) ?: return@forEach

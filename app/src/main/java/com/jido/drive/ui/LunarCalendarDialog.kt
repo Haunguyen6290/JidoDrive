@@ -49,7 +49,7 @@ class LunarCalendarDialog(
             setPadding(dp(22), dp(18), dp(22), dp(18))
             background = GradientDrawable().apply {
                 cornerRadius = dp(24).toFloat()
-                setColor(theme.dockBg)
+                setColor(theme.dialogBg)
                 setStroke(dp(1), theme.borderColor)
             }
         }

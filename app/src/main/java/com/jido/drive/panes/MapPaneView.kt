@@ -17,11 +17,11 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.jido.drive.model.JidoThemePreset
-import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
-import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.TilesOverlay
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -55,32 +55,6 @@ class MapPaneView(
         private set
     private var lastRawSpeedKmh: Int = 0
 
-    private val darkTileSource = object : OnlineTileSourceBase(
-        "CartoDarkMatter", 0, 19, 256, ".png",
-        arrayOf(
-            "https://a.basemaps.cartocdn.com/dark_all/",
-            "https://b.basemaps.cartocdn.com/dark_all/",
-            "https://c.basemaps.cartocdn.com/dark_all/"
-        )
-    ) {
-        override fun getTileURLString(pMapTileIndex: Long): String {
-            return "$baseUrl${MapTileIndex.getZoom(pMapTileIndex)}/${MapTileIndex.getX(pMapTileIndex)}/${MapTileIndex.getY(pMapTileIndex)}$mImageFilenameEnding"
-        }
-    }
-
-    private val lightTileSource = object : OnlineTileSourceBase(
-        "CartoVoyager", 0, 19, 256, ".png",
-        arrayOf(
-            "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
-            "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
-            "https://c.basemaps.cartocdn.com/rastertiles/voyager/"
-        )
-    ) {
-        override fun getTileURLString(pMapTileIndex: Long): String {
-            return "$baseUrl${MapTileIndex.getZoom(pMapTileIndex)}/${MapTileIndex.getX(pMapTileIndex)}/${MapTileIndex.getY(pMapTileIndex)}$mImageFilenameEnding"
-        }
-    }
-
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             updateLocation(location)
@@ -95,7 +69,8 @@ class MapPaneView(
         mapView = MapView(context).apply {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
             setMultiTouchControls(true)
-            setTileSource(darkTileSource)
+            setTileSource(TileSourceFactory.MAPNIK)
+            overlayManager.tilesOverlay.setColorFilter(TilesOverlay.INVERT_COLORS)
             controller.setZoom(16.0)
             controller.setCenter(GeoPoint(lastLat, lastLon))
             // Release GPS auto-follow whenever the driver pans manually
@@ -211,7 +186,9 @@ class MapPaneView(
     fun applyTheme(theme: JidoThemePreset) {
         if (appliedTheme == theme) return
         appliedTheme = theme
-        mapView.setTileSource(if (theme.isLight) lightTileSource else darkTileSource)
+        mapView.overlayManager.tilesOverlay.setColorFilter(
+            if (theme.isLight) null else TilesOverlay.INVERT_COLORS
+        )
         (speedBadge.background as? GradientDrawable)?.setStroke(dp(3), theme.accentColor)
         mapView.invalidate()
     }

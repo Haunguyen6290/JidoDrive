@@ -390,6 +390,9 @@ enum class JidoThemePreset(
         textSecondary = 0xFFB8C7FF.toInt()
     );
 
+    /** High-opacity frosted surface (96%) for modal dialogs so background panes never bleed through. */
+    val dialogBg: Int get() = (dockBg and 0x00FFFFFF) or 0xF5000000.toInt()
+
     companion object {
         val lightThemes: List<JidoThemePreset> get() = entries.filter { it.isLight }
         val darkThemes: List<JidoThemePreset> get() = entries.filter { !it.isLight }

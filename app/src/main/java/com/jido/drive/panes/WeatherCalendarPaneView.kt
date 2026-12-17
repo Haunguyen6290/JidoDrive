@@ -45,31 +45,43 @@ class WeatherCalendarPaneView(
 
     init {
         isVerticalScrollBarEnabled = false
+        isFillViewport = true
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(16), dp(18), dp(16))
         }
         addView(root, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // Weather Card
         weatherCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(22), dp(20), dp(22))
             setOnClickListener { fetchWeather() }
         }
         tvTemp = TextView(context).apply {
             text = "--°C"
-            textSize = 34f
+            textSize = 50f
             paint.isFakeBoldText = true
+            gravity = Gravity.CENTER
         }
         tvWeatherDesc = TextView(context).apply {
             text = "Đang cập nhật thời tiết theo GPS..."
-            textSize = 14f
+            textSize = 17f
             paint.isFakeBoldText = true
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
         }
         tvWindHumid = TextView(context).apply {
             text = "Chạm để làm mới"
-            textSize = 12f
+            textSize = 13f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
         }
         weatherCard.addView(tvTemp)
         weatherCard.addView(tvWeatherDesc)
@@ -81,24 +93,26 @@ class WeatherCalendarPaneView(
         // Lunar Calendar Card
         calendarCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.START
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
         }
         tvSolarDate = TextView(context).apply {
-            textSize = 15f
+            textSize = 16f
             paint.isFakeBoldText = true
+            gravity = Gravity.CENTER
         }
         tvLunarDate = TextView(context).apply {
-            textSize = 13f
+            textSize = 14f
+            gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
+            ).apply { topMargin = dp(8) }
         }
         calendarCard.addView(tvSolarDate)
         calendarCard.addView(tvLunarDate)
         root.addView(calendarCard, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(10) })
+        ).apply { topMargin = dp(14) })
 
         refreshCalendar()
         fetchWeather()

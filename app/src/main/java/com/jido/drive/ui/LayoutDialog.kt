@@ -49,7 +49,7 @@ class LayoutDialog(
             setPadding(dp(20), dp(16), dp(20), dp(16))
             background = GradientDrawable().apply {
                 cornerRadius = dp(24).toFloat()
-                setColor(theme.dockBg)
+                setColor(theme.dialogBg)
                 setStroke(dp(1), theme.borderColor)
             }
         }

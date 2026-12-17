@@ -167,7 +167,7 @@ class SettingsDialog(
         val t = currentTheme
         rootPanel.background = GradientDrawable().apply {
             cornerRadius = dp(24).toFloat()
-            setColor(t.dockBg)
+            setColor(t.dialogBg)
             setStroke(dp(1), t.borderColor)
         }
         tvHeaderTitle.setTextColor(t.textPrimary)

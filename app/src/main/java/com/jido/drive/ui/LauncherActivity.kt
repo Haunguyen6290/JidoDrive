@@ -217,15 +217,7 @@ class LauncherActivity : AppCompatActivity() {
 
         controlCenterPaneView = ControlCenterPaneView(
             context = this,
-            onToggleDayNight = {
-                prefs.autoDayNight = false
-                prefs.themePreset = if (resolveActiveTheme().isLight) {
-                    JidoThemePreset.MIDNIGHT_BLUE
-                } else {
-                    JidoThemePreset.DAYLIGHT
-                }
-                applyActiveTheme()
-            }
+            onToggleDayNight = { toggleDayNightQuick() }
         )
 
         weatherCalendarPaneView = WeatherCalendarPaneView(
@@ -289,10 +281,24 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
+    private fun toggleDayNightQuick() {
+        prefs.autoDayNight = false
+        prefs.themePreset = if (resolveActiveTheme().isLight) {
+            JidoThemePreset.BLUR_DARK
+        } else {
+            JidoThemePreset.BLUR_WHITE
+        }
+        applyActiveTheme(force = true)
+    }
+
     private fun resolveActiveTheme(): JidoThemePreset {
         if (prefs.autoDayNight) {
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            return if (hour in 6..17) JidoThemePreset.DAYLIGHT else prefs.themePreset.takeIf { !it.isLight } ?: JidoThemePreset.MIDNIGHT_BLUE
+            return if (hour in 6..17) {
+                prefs.themePreset.takeIf { it.isLight } ?: JidoThemePreset.BLUR_WHITE
+            } else {
+                prefs.themePreset.takeIf { !it.isLight } ?: JidoThemePreset.BLUR_DARK
+            }
         }
         return prefs.themePreset
     }
@@ -302,17 +308,52 @@ class LauncherActivity : AppCompatActivity() {
         if (!force && theme == lastAppliedTheme) return
         lastAppliedTheme = theme
 
-        binding.rootContainer.setBackgroundColor(theme.rootBg)
+        // Ambient wallpaper + frosted veil (CarPlay / LuxCar Glassmorphism)
+        if (prefs.wallpaperEnabled) {
+            binding.ivWallpaper.visibility = View.VISIBLE
+            binding.wallpaperScrim.setBackgroundColor(
+                if (theme.isLight) 0xB8EEF2F7.toInt() else 0x8C060A14.toInt()
+            )
+            binding.rootContainer.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        } else {
+            binding.ivWallpaper.visibility = View.GONE
+            binding.wallpaperScrim.setBackgroundColor(theme.rootBg)
+            binding.rootContainer.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
 
         binding.dockContainer.background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
+            cornerRadius = dp(22).toFloat()
             setColor(theme.dockBg)
             setStroke(dp(1), theme.borderColor)
         }
 
+        binding.tvClock.background = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(theme.accentColor)
+        }
+        binding.tvClock.setTextColor(android.graphics.Color.WHITE)
+
+        // Mini Now-Playing Music Pill inside horizontal Dock
+        binding.dockMiniMusic.background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(theme.cardBg)
+            setStroke(dp(1), theme.borderColor)
+        }
+        binding.tvMiniTrack.setTextColor(theme.textPrimary)
+        binding.tvMiniArtist.setTextColor(theme.textSecondary)
+        binding.btnMiniPlay.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(theme.accentColor)
+        }
+        binding.btnMiniNext.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(theme.headerBg)
+        }
+        binding.btnMiniNext.setTextColor(theme.textPrimary)
+
         val paneFrameBg = {
             GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
+                cornerRadius = dp(20).toFloat()
                 setColor(theme.paneBg)
                 setStroke(dp(1), theme.borderColor)
             }
@@ -320,8 +361,8 @@ class LauncherActivity : AppCompatActivity() {
         val headerBg = {
             GradientDrawable().apply {
                 cornerRadii = floatArrayOf(
-                    dp(16).toFloat(), dp(16).toFloat(),
-                    dp(16).toFloat(), dp(16).toFloat(),
+                    dp(20).toFloat(), dp(20).toFloat(),
+                    dp(20).toFloat(), dp(20).toFloat(),
                     0f, 0f, 0f, 0f
                 )
                 setColor(theme.headerBg)
@@ -509,15 +550,8 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun applyCarDimens() {
         val d = carDimens
-        val rootPad = d.dpToPx(this, d.rootPaddingDp)
+        val rootPad = d.dpToPx(this, d.rootPaddingDp.coerceAtLeast(8))
         binding.rootContainer.setPadding(rootPad, rootPad, rootPad, rootPad)
-
-        binding.dockContainer.layoutParams = binding.dockContainer.layoutParams.apply {
-            width = d.dpToPx(this@LauncherActivity, d.dockWidthDp)
-        }
-        val dockPadV = d.dpToPx(this, d.dockPaddingVDp)
-        val dockPadH = d.dpToPx(this, 4)
-        binding.dockContainer.setPadding(dockPadH, dockPadV, dockPadH, dockPadV)
 
         binding.tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, d.clockTextSp)
         binding.tvDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, d.dateTextSp)
@@ -529,11 +563,6 @@ class LauncherActivity : AppCompatActivity() {
                 width = statusIconPx
                 height = statusIconPx
             }
-        }
-
-        val utilH = d.dpToPx(this, d.utilBtnHeightDp)
-        listOf(binding.btnOemCar, binding.btnSettings, binding.btnLayout, binding.btnAllApps).forEach { btn ->
-            btn.layoutParams = btn.layoutParams.apply { height = utilH }
         }
 
         val headerH = d.dpToPx(this, d.paneHeaderHeightDp)
@@ -584,6 +613,24 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun setupDockActions() {
+        binding.clockBlock.setOnClickListener {
+            LunarCalendarDialog(this, resolveActiveTheme()).show()
+        }
+        binding.statusRow.setOnClickListener {
+            ControlCenterDialog(this, resolveActiveTheme()) { toggleDayNightQuick() }.show()
+        }
+        binding.dockMiniMusic.setOnClickListener {
+            ControlCenterDialog(this, resolveActiveTheme()) { toggleDayNightQuick() }.show()
+        }
+        binding.btnMiniPlay.setOnClickListener {
+            JidoMediaNotificationListener.togglePlayPause(this)
+            handler.postDelayed({ updateClockAndStatus(); mediaHubPaneView.refreshState() }, 180L)
+        }
+        binding.btnMiniNext.setOnClickListener {
+            JidoMediaNotificationListener.next(this)
+            handler.postDelayed({ updateClockAndStatus(); mediaHubPaneView.refreshState() }, 180L)
+        }
+
         binding.btnJidoVoiceOrb.setOnClickListener {
             triggerJidoTalk()
         }
@@ -638,7 +685,7 @@ class LauncherActivity : AppCompatActivity() {
                 prefs = prefs,
                 onLayoutPreviewChanged = {
                     applyDockPosition()
-                    applyActiveTheme()
+                    applyActiveTheme(force = true)
                     if (!prefs.autoHideHeaders) {
                         setHeadersVisible(true, rebindApps = false)
                     }
@@ -816,23 +863,72 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun applyDockPosition() {
+        val pos = prefs.dockPosition
         val dock = binding.dockContainer
         val split = binding.splitContainer
-        binding.rootContainer.removeAllViews()
+        val root = binding.rootContainer
+        root.removeAllViews()
 
-        val splitLp = split.layoutParams as LinearLayout.LayoutParams
-        if (prefs.dockPosition == DockPosition.LEFT) {
-            splitLp.marginStart = dp(6)
-            splitLp.marginEnd = 0
-            binding.rootContainer.addView(dock)
-            binding.rootContainer.addView(split)
+        val gap = dp(8)
+        if (pos.isHorizontal) {
+            root.orientation = LinearLayout.VERTICAL
+            dock.orientation = LinearLayout.HORIZONTAL
+            dock.gravity = Gravity.CENTER_VERTICAL
+            dock.setPadding(dp(12), dp(6), dp(12), dp(6))
+            dock.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(76)
+            ).apply {
+                topMargin = if (pos == DockPosition.BOTTOM) gap else 0
+                bottomMargin = if (pos == DockPosition.TOP) gap else 0
+            }
+            split.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+            binding.pinnedAppsContainer.orientation = LinearLayout.HORIZONTAL
+            binding.pinnedAppsContainer.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+            binding.dockMiniMusic.visibility = View.VISIBLE
+            binding.statusRow.visibility = View.VISIBLE
+
+            if (pos == DockPosition.TOP) {
+                root.addView(dock)
+                root.addView(split)
+            } else {
+                root.addView(split)
+                root.addView(dock)
+            }
         } else {
-            splitLp.marginStart = 0
-            splitLp.marginEnd = dp(6)
-            binding.rootContainer.addView(split)
-            binding.rootContainer.addView(dock)
+            root.orientation = LinearLayout.HORIZONTAL
+            dock.orientation = LinearLayout.VERTICAL
+            dock.gravity = Gravity.CENTER_HORIZONTAL
+            dock.setPadding(dp(4), dp(8), dp(4), dp(8))
+            dock.layoutParams = LinearLayout.LayoutParams(
+                carDimens.dpToPx(this, carDimens.dockWidthDp.coerceAtLeast(74)),
+                LinearLayout.LayoutParams.MATCH_PARENT
+            ).apply {
+                marginStart = if (pos == DockPosition.RIGHT) gap else 0
+                marginEnd = if (pos == DockPosition.LEFT) gap else 0
+            }
+            split.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
+            )
+            binding.pinnedAppsContainer.orientation = LinearLayout.VERTICAL
+            binding.pinnedAppsContainer.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+            binding.dockMiniMusic.visibility = View.GONE
+            binding.statusRow.visibility = View.VISIBLE
+
+            if (pos == DockPosition.LEFT) {
+                root.addView(dock)
+                root.addView(split)
+            } else {
+                root.addView(split)
+                root.addView(dock)
+            }
         }
-        split.layoutParams = splitLp
+        refreshDockPinnedApps()
     }
 
     private fun applyAdaptiveOrientation() {
@@ -907,16 +1003,23 @@ class LauncherActivity : AppCompatActivity() {
         val validPinned = rawPinned.filter { appRepo.getAppItem(it) != null }
         if (validPinned.size != rawPinned.size) prefs.savePinnedApps(validPinned)
 
-        val slotSize = carDimens.dpToPx(this, carDimens.pinnedSlotDp)
-        val marginV = carDimens.dpToPx(this, carDimens.pinnedSlotMarginDp)
+        val isHorizontalDock = prefs.dockPosition.isHorizontal
+        val slotSize = if (isHorizontalDock) dp(50) else carDimens.dpToPx(this, carDimens.pinnedSlotDp)
+        val marginPx = if (isHorizontalDock) dp(6) else carDimens.dpToPx(this, carDimens.pinnedSlotMarginDp)
 
         validPinned.forEach { pkg ->
             val app = appRepo.getAppItem(pkg) ?: return@forEach
             val iv = ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(slotSize, slotSize).apply {
-                    topMargin = marginV
-                    bottomMargin = marginV
-                    gravity = Gravity.CENTER_HORIZONTAL
+                    if (isHorizontalDock) {
+                        marginStart = marginPx
+                        marginEnd = marginPx
+                        gravity = Gravity.CENTER_VERTICAL
+                    } else {
+                        topMargin = marginPx
+                        bottomMargin = marginPx
+                        gravity = Gravity.CENTER_HORIZONTAL
+                    }
                 }
                 setBackgroundResource(R.drawable.bg_dock_slot)
                 setPadding(dp(5), dp(5), dp(5), dp(5))
@@ -947,9 +1050,15 @@ class LauncherActivity : AppCompatActivity() {
         if (validPinned.size < PrefsManager.MAX_PINNED_APPS) {
             val addBtn = ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(slotSize, slotSize).apply {
-                    topMargin = marginV
-                    bottomMargin = marginV
-                    gravity = Gravity.CENTER_HORIZONTAL
+                    if (isHorizontalDock) {
+                        marginStart = marginPx
+                        marginEnd = marginPx
+                        gravity = Gravity.CENTER_VERTICAL
+                    } else {
+                        topMargin = marginPx
+                        bottomMargin = marginPx
+                        gravity = Gravity.CENTER_HORIZONTAL
+                    }
                 }
                 setBackgroundResource(R.drawable.bg_dock_slot)
                 setPadding(dp(11), dp(11), dp(11), dp(11))
@@ -1182,6 +1291,21 @@ class LauncherActivity : AppCompatActivity() {
             binding.ivBluetooth.alpha = if (btOn) 1f else 0.25f
         } catch (_: Exception) {
             binding.ivBluetooth.alpha = 0.5f
+        }
+
+        // Refresh embedded Mini Now-Playing Music Pill on horizontal Dock
+        val media = JidoMediaNotificationListener.getCurrentState(this)
+        if (media.packageName.isNotBlank()) {
+            binding.tvMiniTrack.text = media.title
+            binding.tvMiniArtist.text = media.artist
+            if (media.artwork != null) binding.ivMiniArt.setImageBitmap(media.artwork)
+            else binding.ivMiniArt.setImageResource(R.drawable.jido_orb_idle)
+            binding.btnMiniPlay.text = if (media.isPlaying) "❚❚" else "▶"
+        } else {
+            binding.tvMiniTrack.text = "Chưa phát nhạc"
+            binding.tvMiniArtist.text = "MVtube / Spotify"
+            binding.ivMiniArt.setImageResource(R.drawable.jido_orb_idle)
+            binding.btnMiniPlay.text = "▶"
         }
     }
 

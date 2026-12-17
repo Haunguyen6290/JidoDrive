@@ -20,3 +20,4 @@ app/keystore/*.keystore
 *.iml
 .DS_Store
 Thumbs.db
+*.mp4

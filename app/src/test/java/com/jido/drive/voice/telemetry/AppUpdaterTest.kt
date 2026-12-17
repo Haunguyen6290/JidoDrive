@@ -19,7 +19,7 @@ class AppUpdaterTest {
     @Test fun isTrustedDownloadUrl_strictRepoReleaseOnly() {
         assertTrue(
             AppUpdater.isTrustedDownloadUrl(
-                "https://github.com/Haunguyen6290/JidoTalk/releases/download/v3.0.8/JidoTalk_v3.0.8_release.apk"
+                "https://github.com/Haunguyen6290/JidoDrive/releases/download/v2.2.0/JidoDrive-v2.2.0.apk"
             )
         )
         assertFalse(

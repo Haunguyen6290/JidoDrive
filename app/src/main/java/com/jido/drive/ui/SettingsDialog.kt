@@ -12,15 +12,18 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.widget.GridLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.widget.SwitchCompat
 import com.jido.drive.BuildConfig
 import com.jido.drive.R
 import com.jido.drive.data.PrefsManager
-import com.jido.drive.databinding.DialogSettingsBinding
 import com.jido.drive.engine.SplitWindowEngine
 import com.jido.drive.extension.DeviceLicenseGuard
 import com.jido.drive.extension.OtaUpdateManager
@@ -29,12 +32,21 @@ import com.jido.drive.model.JidoThemePreset
 import com.jido.drive.service.JidoAccessibilityService
 import com.jido.drive.ui.theme.CarResponsive
 import com.jido.drive.voice.JidoTalkSettingsActivity
+import com.jido.drive.voice.assistant.AssistantRoleHelper
+import com.jido.drive.voice.assistant.VoiceTriggerService
+import com.jido.drive.voice.settings.SmartVoiceSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+/**
+ * LuxCar-inspired unified 2-column frosted glass Settings Dialog:
+ * Left sidebar categories + Right scrollable detail pane with 19 visual Theme cards,
+ * 4-way Dock controls, inline JidoTalk Voice settings, System permissions, and OTA updater.
+ */
 class SettingsDialog(
     context: Context,
     private val prefs: PrefsManager,
@@ -42,255 +54,663 @@ class SettingsDialog(
     private val onCommitRelaunch: () -> Unit
 ) : Dialog(context, R.style.Theme_JidoDrive_Dialog) {
 
-    private lateinit var binding: DialogSettingsBinding
+    private enum class Section(val icon: String, val label: String) {
+        APPEARANCE("🎨", "Giao diện"),
+        DOCK("📌", "Thanh Dock"),
+        VOICE("🎤", "Trợ lý JidoTalk"),
+        SYSTEM("⚙", "Hệ thống"),
+        ABOUT("ℹ", "Thông tin & OTA")
+    }
+
+    private var activeSection = Section.APPEARANCE
     private var needsRelaunch = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private lateinit var rootPanel: LinearLayout
+    private lateinit var sidebarCol: LinearLayout
+    private lateinit var contentContainer: LinearLayout
+    private lateinit var tvHeaderTitle: TextView
+    private lateinit var btnClose: TextView
+
+    private val currentTheme: JidoThemePreset
+        get() = prefs.themePreset
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
-        binding = DialogSettingsBinding.inflate(layoutInflater)
-        setContentView(binding.root)
 
-        val dimens = CarResponsive.compute(context)
+        rootPanel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+        }
 
+        // Top Header
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        tvHeaderTitle = TextView(context).apply {
+            text = "Cài đặt Jido Drive"
+            textSize = 20f
+            paint.isFakeBoldText = true
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        btnClose = TextView(context).apply {
+            text = "✕"
+            textSize = 16f
+            paint.isFakeBoldText = true
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+            setOnClickListener { dismiss() }
+        }
+        header.addView(tvHeaderTitle)
+        header.addView(btnClose)
+        rootPanel.addView(header)
+
+        // 2-Column Body
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        }
+
+        // Left Sidebar
+        val sidebarScroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(dp(196), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+                marginEnd = dp(14)
+            }
+        }
+        sidebarCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        sidebarScroll.addView(sidebarCol)
+
+        // Right Content Pane
+        val contentScroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        }
+        contentContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(2), dp(4), dp(16))
+        }
+        contentScroll.addView(contentContainer)
+
+        body.addView(sidebarScroll)
+        body.addView(contentScroll)
+        rootPanel.addView(body)
+
+        setContentView(rootPanel)
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             val dm = context.resources.displayMetrics
-            val dialogW = (dm.widthPixels * dimens.dialogWidthFraction).toInt()
-                .coerceAtMost(dimens.dialogMaxWidthPx)
-            setLayout(dialogW, ViewGroup.LayoutParams.WRAP_CONTENT)
+            val w = (dm.widthPixels * 0.84f).toInt().coerceIn(dp(640), dp(1120))
+            val h = (dm.heightPixels * 0.84f).toInt().coerceIn(dp(420), dp(760))
+            setLayout(w, h)
         }
 
-        binding.btnCloseSettings.setOnClickListener { dismiss() }
+        applyDialogChrome()
+        renderSidebar()
+        renderActiveSection()
 
-        // Dock position
-        updateDockButtons()
-        binding.btnDockLeft.setOnClickListener {
-            prefs.dockPosition = DockPosition.LEFT
-            updateDockButtons()
-            needsRelaunch = true
-            onLayoutPreviewChanged()
-        }
-        binding.btnDockRight.setOnClickListener {
-            prefs.dockPosition = DockPosition.RIGHT
-            updateDockButtons()
-            needsRelaunch = true
-            onLayoutPreviewChanged()
-        }
-
-        // Theme chips (6 Jido Drive themes) + Auto Day/Night
-        binding.swAutoDayNight.isChecked = prefs.autoDayNight
-        binding.swAutoDayNight.setOnCheckedChangeListener { _, checked ->
-            prefs.autoDayNight = checked
-            onLayoutPreviewChanged()
-        }
-        rebuildThemeChips()
-
-        // Toggles
-        binding.swAutoHideHeaders.isChecked = prefs.autoHideHeaders
-        binding.swAutoHideHeaders.setOnCheckedChangeListener { _, checked ->
-            prefs.autoHideHeaders = checked
-            needsRelaunch = true
-            onLayoutPreviewChanged()
-        }
-
-        binding.swAutoLaunch.isChecked = prefs.autoLaunchOnStart
-        binding.swAutoLaunch.setOnCheckedChangeListener { _, checked ->
-            prefs.autoLaunchOnStart = checked
-        }
-
-        binding.swWatchdog.isChecked = prefs.watchdogEnabled
-        binding.swWatchdog.setOnCheckedChangeListener { _, checked ->
-            prefs.watchdogEnabled = checked
-        }
-
-        binding.btnJidoTalkSettings.setOnClickListener {
-            needsRelaunch = false
-            context.startActivity(Intent(context, JidoTalkSettingsActivity::class.java))
-            dismiss()
-        }
-
-        // Permission buttons
-        refreshPermissionStatus()
-
-        binding.btnPermOverlay.setOnClickListener {
-            needsRelaunch = false
-            try {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:${context.packageName}")
-                )
-                context.startActivity(intent)
-            } catch (_: Exception) {
-                context.startActivity(Intent(Settings.ACTION_SETTINGS))
-            }
-            dismiss()
-        }
-
-        binding.btnPermAccessibility.setOnClickListener {
-            needsRelaunch = false
-            try {
-                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            } catch (_: Exception) {
-                context.startActivity(Intent(Settings.ACTION_SETTINGS))
-            }
-            dismiss()
-        }
-
-        binding.btnDevOptions.setOnClickListener {
-            needsRelaunch = false
-            try {
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-                Toast.makeText(
-                    context,
-                    "Hãy bật 'Bật cửa sổ dạng tự do (Freeform)' & 'Ép hoạt động thay đổi kích thước'",
-                    Toast.LENGTH_LONG
-                ).show()
-            } catch (_: Exception) {
-                context.startActivity(Intent(Settings.ACTION_SETTINGS))
-            }
-            dismiss()
-        }
-
-        // Home Launcher Controls
-        val isDefaultHome = isCurrentDefaultLauncher()
-        binding.btnSetDefaultHome.text = if (isDefaultHome) {
-            "✓ Jido Drive là màn hình chính"
-        } else {
-            "Đặt Jido Drive là màn chính"
-        }
-
-        binding.btnSetDefaultHome.setOnClickListener {
-            needsRelaunch = false
-            openHomeSettings()
-            dismiss()
-        }
-        binding.btnChooseStockHome.setOnClickListener {
-            needsRelaunch = false
-            openHomeSettings()
-            dismiss()
-        }
-        binding.btnAndroidSettings.setOnClickListener {
-            needsRelaunch = false
-            context.startActivity(Intent(Settings.ACTION_SETTINGS))
-            dismiss()
-        }
-
-        // Device & OTA info
-        val info = DeviceLicenseGuard.getDeviceInfo()
-        val dm = context.resources.displayMetrics
-        binding.tvVersionInfo.text = "Jido Drive v${BuildConfig.VERSION_NAME} · ${dimens.screenClass.name}"
-        binding.tvDeviceDiag.text =
-            "${info.manufacturer} ${info.model} · ${info.hardware} · Android ${info.androidVersion} (API ${info.apiLevel}) · ${dm.widthPixels}×${dm.heightPixels} (${dm.densityDpi}dpi)"
-
-        binding.btnCheckOta.setOnClickListener {
-            binding.btnCheckOta.isEnabled = false
-            binding.btnCheckOta.text = "Đang kiểm tra..."
-            scope.launch {
-                val result = OtaUpdateManager.checkForUpdate()
-                binding.btnCheckOta.isEnabled = true
-                binding.btnCheckOta.text = "Kiểm tra cập nhật"
-
-                result.onSuccess { info ->
-                    prefs.lastOtaCheckTimeMs = System.currentTimeMillis()
-                    val hostAlive = (context as? Activity)?.let { !it.isFinishing && !it.isDestroyed } != false
-                    if (info != null && isShowing && hostAlive) {
-                        needsRelaunch = false
-                        dismiss()
-                        UpdateDialog(context, info).show()
-                    } else if (info == null) {
-                        Toast.makeText(
-                            context,
-                            "Bạn đang dùng bản mới nhất (v${BuildConfig.VERSION_NAME})",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }.onFailure {
-                    Toast.makeText(
-                        context,
-                        "Không kiểm tra được cập nhật. Vui lòng kiểm tra kết nối mạng.",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
-
-        // Only re-bound Freeform windows after Settings dialog closes
         setOnDismissListener {
             scope.cancel()
-            if (needsRelaunch) {
-                onCommitRelaunch()
+            if (needsRelaunch) onCommitRelaunch()
+        }
+    }
+
+    private fun applyDialogChrome() {
+        val t = currentTheme
+        rootPanel.background = GradientDrawable().apply {
+            cornerRadius = dp(24).toFloat()
+            setColor(t.dockBg)
+            setStroke(dp(1), t.borderColor)
+        }
+        tvHeaderTitle.setTextColor(t.textPrimary)
+        btnClose.setTextColor(t.textPrimary)
+        btnClose.background = GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            setColor(t.cardBg)
+            setStroke(dp(1), t.borderColor)
+        }
+    }
+
+    private fun renderSidebar() {
+        val t = currentTheme
+        sidebarCol.removeAllViews()
+        Section.entries.forEach { sec ->
+            val selected = sec == activeSection
+            val item = TextView(context).apply {
+                text = "${sec.icon}  ${sec.label}"
+                textSize = 14f
+                paint.isFakeBoldText = selected
+                gravity = Gravity.CENTER_VERTICAL
+                setTextColor(if (selected) Color.WHITE else t.textPrimary)
+                setPadding(dp(14), dp(13), dp(12), dp(13))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(if (selected) t.accentColor else t.cardBg)
+                    setStroke(dp(1), if (selected) Color.TRANSPARENT else t.borderColor)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+                setOnClickListener {
+                    activeSection = sec
+                    renderSidebar()
+                    renderActiveSection()
+                }
+            }
+            sidebarCol.addView(item)
+        }
+    }
+
+    private fun renderActiveSection() {
+        contentContainer.removeAllViews()
+        when (activeSection) {
+            Section.APPEARANCE -> buildAppearanceSection()
+            Section.DOCK -> buildDockSection()
+            Section.VOICE -> buildVoiceSection()
+            Section.SYSTEM -> buildSystemSection()
+            Section.ABOUT -> buildAboutSection()
+        }
+    }
+
+    // ===== 1. APPEARANCE (19 THEMES + GLASSMORPHISM) =====
+    private fun buildAppearanceSection() {
+        val t = currentTheme
+        contentContainer.addView(makeSectionHeading("HIỆU ỨNG & TỰ ĐỘNG"))
+        contentContainer.addView(
+            makeSwitchCard(
+                "Tự động Sáng / Tối theo giờ (6h–18h)",
+                "Ban ngày dùng Blur trắng, ban đêm dùng theme tối đang chọn",
+                prefs.autoDayNight
+            ) { checked ->
+                prefs.autoDayNight = checked
+                onLayoutPreviewChanged()
+            }
+        )
+        contentContainer.addView(
+            makeSwitchCard(
+                "Hình nền kính mờ (Glassmorphism)",
+                "Hiển thị hình nền xe xuyên qua các ô và thanh Dock trong suốt",
+                prefs.wallpaperEnabled
+            ) { checked ->
+                prefs.wallpaperEnabled = checked
+                onLayoutPreviewChanged()
+            }
+        )
+
+        contentContainer.addView(makeSectionHeading("PHONG CÁCH SÁNG (${JidoThemePreset.lightThemes.size})"))
+        contentContainer.addView(buildThemeGrid(JidoThemePreset.lightThemes))
+
+        contentContainer.addView(makeSectionHeading("PHONG CÁCH TỐI (${JidoThemePreset.darkThemes.size})"))
+        contentContainer.addView(buildThemeGrid(JidoThemePreset.darkThemes))
+    }
+
+    private fun buildThemeGrid(themes: List<JidoThemePreset>): GridLayout {
+        val active = currentTheme
+        return GridLayout(context).apply {
+            columnCount = 4
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+
+            themes.forEachIndexed { index, preset ->
+                val selected = preset == active
+                val card = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), dp(10), dp(10), dp(10))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        setColor(preset.swatchBg)
+                        setStroke(
+                            if (selected) dp(3) else dp(1),
+                            if (selected) preset.accentColor else active.borderColor
+                        )
+                    }
+                    layoutParams = GridLayout.LayoutParams().apply {
+                        width = 0
+                        height = dp(66)
+                        columnSpec = GridLayout.spec(index % 4, 1f)
+                        setMargins(dp(4), dp(4), dp(4), dp(4))
+                    }
+
+                    // Top row: accent pill dot + checkmark if selected
+                    val topRow = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    val dot = View(context).apply {
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(6).toFloat()
+                            setColor(preset.accentColor)
+                        }
+                        layoutParams = LinearLayout.LayoutParams(dp(22), dp(8))
+                    }
+                    topRow.addView(dot)
+                    if (selected) {
+                        topRow.addView(TextView(context).apply {
+                            text = "✓"
+                            textSize = 12f
+                            paint.isFakeBoldText = true
+                            setTextColor(preset.accentColor)
+                            gravity = Gravity.END
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        })
+                    }
+                    addView(topRow)
+
+                    addView(TextView(context).apply {
+                        text = preset.label
+                        textSize = 12.5f
+                        paint.isFakeBoldText = true
+                        setTextColor(preset.textPrimary)
+                        maxLines = 1
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(8) }
+                    })
+
+                    setOnClickListener {
+                        prefs.autoDayNight = false
+                        prefs.themePreset = preset
+                        applyDialogChrome()
+                        renderSidebar()
+                        renderActiveSection()
+                        onLayoutPreviewChanged()
+                    }
+                }
+                addView(card)
             }
         }
     }
 
-    private fun rebuildThemeChips() {
-        binding.themeChipsContainer.removeAllViews()
-        val d = context.resources.displayMetrics.density
-        fun dpx(v: Int) = (v * d).toInt()
-        val active = prefs.themePreset
+    // ===== 2. DOCK (4 POSITIONS) =====
+    private fun buildDockSection() {
+        val t = currentTheme
+        contentContainer.addView(makeSectionHeading("VỊ TRÍ THANH DOCK (4 HƯỚNG)"))
 
-        JidoThemePreset.entries.forEach { preset ->
-            val selected = preset == active
-            val tv = TextView(context).apply {
-                text = preset.label
-                textSize = 12f
+        val posRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        DockPosition.entries.forEachIndexed { idx, pos ->
+            val selected = prefs.dockPosition == pos
+            val btn = TextView(context).apply {
+                text = pos.label
+                textSize = 14f
                 paint.isFakeBoldText = selected
                 gravity = Gravity.CENTER
-                setTextColor(if (selected) Color.WHITE else context.getColor(R.color.text_secondary))
-                setPadding(dpx(12), dpx(7), dpx(12), dpx(7))
+                setTextColor(if (selected) Color.WHITE else t.textPrimary)
                 background = GradientDrawable().apply {
-                    cornerRadius = dpx(12).toFloat()
-                    setColor(if (selected) preset.accentColor else context.getColor(R.color.bg_card))
-                    setStroke(dpx(1), if (selected) Color.WHITE else preset.accentColor)
+                    cornerRadius = dp(14).toFloat()
+                    setColor(if (selected) t.accentColor else t.cardBg)
+                    setStroke(dp(1), if (selected) Color.TRANSPARENT else t.borderColor)
+                }
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    if (idx < DockPosition.entries.lastIndex) marginEnd = dp(8)
                 }
                 setOnClickListener {
-                    prefs.autoDayNight = false
-                    binding.swAutoDayNight.isChecked = false
-                    prefs.themePreset = preset
-                    rebuildThemeChips()
+                    prefs.dockPosition = pos
+                    needsRelaunch = true
+                    renderActiveSection()
                     onLayoutPreviewChanged()
                 }
             }
-            binding.themeChipsContainer.addView(
-                tv,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dpx(6) }
-            )
+            posRow.addView(btn)
+        }
+        contentContainer.addView(posRow)
+
+        contentContainer.addView(
+            makeSwitchCard(
+                "Tự ẩn thanh tiêu đề ô",
+                "Mở rộng không gian hiển thị tối đa trên màn hình ngang thấp",
+                prefs.autoHideHeaders
+            ) { checked ->
+                prefs.autoHideHeaders = checked
+                needsRelaunch = true
+                onLayoutPreviewChanged()
+            }
+        )
+    }
+
+    // ===== 3. JIDOTALK VOICE ASSISTANT (INLINE + FULL SCREEN LINK) =====
+    private fun buildVoiceSection() {
+        val t = currentTheme
+        val svSettings = SmartVoiceSettings(context)
+
+        val navHolder = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val musicHolder = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val ttsVoiceHolder = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val swTtsHolder = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val swFloatHolder = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+        contentContainer.addView(makeSectionHeading("APP DẪN ĐƯỜNG MẶC ĐỊNH KHI RA LỆNH"))
+        contentContainer.addView(navHolder, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) })
+
+        contentContainer.addView(makeSectionHeading("APP NHẠC / VIDEO MẶC ĐỊNH"))
+        contentContainer.addView(musicHolder, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) })
+
+        contentContainer.addView(makeSectionHeading("GIỌNG ĐỌC & PHẢN HỒI"))
+        contentContainer.addView(swTtsHolder)
+        contentContainer.addView(ttsVoiceHolder, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) })
+        contentContainer.addView(swFloatHolder)
+
+        // Default Assistant status + Advanced JidoTalk Settings button
+        val isAssist = try { AssistantRoleHelper.isAssistantDefault(context) } catch (_: Exception) { false }
+        contentContainer.addView(makeActionCard(
+            if (isAssist) "✓ JidoTalk đã là Trợ lý giọng nói mặc định" else "Đặt JidoTalk làm Trợ lý giọng nói mặc định (Bấm vô-lăng)",
+            primary = !isAssist
+        ) {
+            AssistantRoleHelper.openVoiceInputSettings(context)
+            dismiss()
+        })
+
+        contentContainer.addView(makeActionCard(
+            "🛠 Mở Cài đặt nâng cao JidoTalk (Hướng dẫn câu lệnh · Tự học vô-lăng · Kỹ thuật)",
+            primary = false
+        ) {
+            needsRelaunch = false
+            context.startActivity(Intent(context, JidoTalkSettingsActivity::class.java))
+            dismiss()
+        })
+
+        // Populate async from DataStore
+        scope.launch {
+            val curNav = try { svSettings.defaultNavApp.first() } catch (_: Exception) { "googleMaps" }
+            val curMusic = try { svSettings.defaultMusicApp.first() } catch (_: Exception) { "youtube" }
+            val curTts = try { svSettings.ttsEnabled.first() } catch (_: Exception) { true }
+            val curVoice = try { svSettings.ttsVoice.first() } catch (_: Exception) { "female" }
+            val curFloat = try { svSettings.floatingEnabled.first() } catch (_: Exception) { false }
+
+            fun renderNav(sel: String) {
+                navHolder.removeAllViews()
+                listOf("googleMaps" to "Google Maps", "vietmapLive" to "Vietmap Live", "gofa" to "GOFA").forEachIndexed { i, (id, lbl) ->
+                    navHolder.addView(makeSegmentBtn(lbl, sel == id, i < 2) {
+                        scope.launch { svSettings.setDefaultNavApp(id); renderNav(id) }
+                    })
+                }
+            }
+            fun renderMusic(sel: String) {
+                musicHolder.removeAllViews()
+                listOf("mvtube" to "MVtube (Không QC)", "youtube" to "YouTube").forEachIndexed { i, (id, lbl) ->
+                    musicHolder.addView(makeSegmentBtn(lbl, sel == id, i < 1) {
+                        scope.launch { svSettings.setDefaultMusicApp(id); renderMusic(id) }
+                    })
+                }
+            }
+            fun renderVoice(sel: String) {
+                ttsVoiceHolder.removeAllViews()
+                listOf("female" to "Giọng Nữ (ấm)", "male" to "Giọng Nam").forEachIndexed { i, (id, lbl) ->
+                    ttsVoiceHolder.addView(makeSegmentBtn(lbl, sel == id, i < 1) {
+                        scope.launch { svSettings.setTtsVoice(id); renderVoice(id) }
+                    })
+                }
+            }
+
+            renderNav(curNav)
+            renderMusic(curMusic)
+            renderVoice(curVoice)
+
+            swTtsHolder.addView(makeSwitchCard("Phản hồi bằng giọng nói (TTS)", "Đọc thông báo khi mất mạng, chưa cài app hoặc chưa nghe rõ", curTts) { v ->
+                scope.launch { svSettings.setTtsEnabled(v) }
+            })
+            swFloatHolder.addView(makeSwitchCard("Nút nổi JidoTalk trên app ngoài", "Bật nếu muốn thêm 1 quả cầu nổi khi mở app ngoài toàn màn hình", curFloat) { v ->
+                scope.launch {
+                    svSettings.setFloatingEnabled(v)
+                    VoiceTriggerService.refreshBubble(context)
+                }
+            })
         }
     }
 
-    private fun updateDockButtons() {
-        val isLeft = prefs.dockPosition == DockPosition.LEFT
-        binding.btnDockLeft.setBackgroundResource(
-            if (isLeft) R.drawable.bg_btn_primary else R.drawable.bg_btn_outline
+    // ===== 4. SYSTEM & PERMISSIONS =====
+    private fun buildSystemSection() {
+        contentContainer.addView(makeSectionHeading("MÀN HÌNH CHÍNH & KHỞI ĐỘNG"))
+
+        val isDefaultHome = isCurrentDefaultLauncher()
+        contentContainer.addView(makeActionCard(
+            if (isDefaultHome) "✓ Jido Drive đang là màn hình chính" else "Đặt Jido Drive làm màn hình chính",
+            primary = !isDefaultHome
+        ) {
+            needsRelaunch = false
+            openHomeSettings()
+            dismiss()
+        })
+
+        contentContainer.addView(
+            makeSwitchCard("Tự mở bộ cài sẵn (★) khi khởi động box", "Tự động mở cặp app yêu thích ngay khi nổ máy xe", prefs.autoLaunchOnStart) {
+                prefs.autoLaunchOnStart = it
+            }
         )
-        binding.btnDockRight.setBackgroundResource(
-            if (!isLeft) R.drawable.bg_btn_primary else R.drawable.bg_btn_outline
+        contentContainer.addView(
+            makeSwitchCard("Tự phục hồi app nếu bị đóng (Watchdog)", "Giữ app chia đôi luôn ổn định trên Android Box", prefs.watchdogEnabled) {
+                prefs.watchdogEnabled = it
+            }
         )
+
+        contentContainer.addView(makeSectionHeading("QUYỀN HỆ THỐNG ANDROID BOX (ANDROID 13–16)"))
+        val overlayOk = Settings.canDrawOverlays(context)
+        val accOk = JidoAccessibilityService.isRunning
+        val freeformOk = SplitWindowEngine(context).isFreeformEnabled()
+
+        val permRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        permRow.addView(makeSegmentBtn(if (overlayOk) "✓ Nút nổi" else "Bật Nút nổi", overlayOk, true) {
+            needsRelaunch = false
+            try { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))) }
+            catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            dismiss()
+        })
+        permRow.addView(makeSegmentBtn(if (accOk) "✓ Trợ năng" else "Bật Trợ năng", accOk, true) {
+            needsRelaunch = false
+            try { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            dismiss()
+        })
+        permRow.addView(makeSegmentBtn(if (freeformOk) "✓ Freeform" else "Bật Freeform", freeformOk, false) {
+            needsRelaunch = false
+            try {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                Toast.makeText(context, "Bật 'Cửa sổ dạng tự do (Freeform)' & 'Ép hoạt động thay đổi kích thước'", Toast.LENGTH_LONG).show()
+            } catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            dismiss()
+        })
+        contentContainer.addView(permRow)
+
+        contentContainer.addView(makeActionCard("⚙ Mở Cài đặt hệ thống Android", primary = false) {
+            needsRelaunch = false
+            context.startActivity(Intent(Settings.ACTION_SETTINGS))
+            dismiss()
+        })
     }
 
-    private fun refreshPermissionStatus() {
-        val overlayOk = Settings.canDrawOverlays(context)
-        binding.btnPermOverlay.text = if (overlayOk) "✓ Nút nổi: Đã bật" else "Nút nổi: Chưa bật"
-        binding.btnPermOverlay.setTextColor(
-            context.getColor(if (overlayOk) R.color.accent_green else R.color.accent_amber)
-        )
+    // ===== 5. ABOUT & OTA =====
+    private fun buildAboutSection() {
+        val t = currentTheme
+        val dimens = CarResponsive.compute(context)
+        val info = DeviceLicenseGuard.getDeviceInfo()
+        val dm = context.resources.displayMetrics
 
-        val accOk = JidoAccessibilityService.isRunning
-        binding.btnPermAccessibility.text = if (accOk) "✓ Trợ năng: Đã bật" else "Trợ năng: Chưa bật"
-        binding.btnPermAccessibility.setTextColor(
-            context.getColor(if (accOk) R.color.accent_green else R.color.accent_amber)
-        )
+        contentContainer.addView(makeSectionHeading("THÔNG TIN PHIÊN BẢN & THIẾT BỊ"))
 
-        val freeformOk = SplitWindowEngine(context).isFreeformEnabled()
-        binding.btnDevOptions.text = if (freeformOk) "✓ Freeform: Đã bật" else "Freeform: Chưa bật"
-        binding.btnDevOptions.setTextColor(
-            context.getColor(if (freeformOk) R.color.accent_green else R.color.accent_amber)
-        )
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(t.cardBg)
+                setStroke(dp(1), t.borderColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        card.addView(TextView(context).apply {
+            text = "Jido Drive v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+            textSize = 17f
+            paint.isFakeBoldText = true
+            setTextColor(t.textPrimary)
+        })
+        card.addView(TextView(context).apply {
+            text = "Tích hợp Trợ lý giọng nói JidoTalk · 19 giao diện kính mờ · Hỗ trợ MVtube & Vietmap"
+            textSize = 13f
+            setTextColor(t.accentColor)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        })
+        card.addView(TextView(context).apply {
+            text = "${info.manufacturer} ${info.model} · ${info.hardware}\nAndroid ${info.androidVersion} (API ${info.apiLevel}) · ${dm.widthPixels}×${dm.heightPixels} (${dm.densityDpi}dpi) · ${dimens.screenClass.name}"
+            textSize = 12f
+            setTextColor(t.textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        })
+        contentContainer.addView(card)
+
+        lateinit var btnOta: TextView
+        btnOta = makeActionCard("🔄 Kiểm tra cập nhật OTA ngay", primary = true) {
+            btnOta.isEnabled = false
+            btnOta.text = "Đang kiểm tra bản mới..."
+            scope.launch {
+                val result = OtaUpdateManager.checkForUpdate()
+                btnOta.isEnabled = true
+                btnOta.text = "🔄 Kiểm tra cập nhật OTA ngay"
+                result.onSuccess { upd ->
+                    prefs.lastOtaCheckTimeMs = System.currentTimeMillis()
+                    val hostAlive = (context as? Activity)?.let { !it.isFinishing && !it.isDestroyed } != false
+                    if (upd != null && isShowing && hostAlive) {
+                        needsRelaunch = false
+                        dismiss()
+                        UpdateDialog(context, upd).show()
+                    } else if (upd == null) {
+                        Toast.makeText(context, "Bạn đang dùng bản mới nhất (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_SHORT).show()
+                    }
+                }.onFailure {
+                    Toast.makeText(context, "Không kiểm tra được cập nhật. Vui lòng kiểm tra kết nối mạng.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        contentContainer.addView(btnOta)
+    }
+
+    // ===== UI HELPERS =====
+    private fun makeSectionHeading(title: String): TextView = TextView(context).apply {
+        text = title
+        textSize = 11.5f
+        paint.isFakeBoldText = true
+        setTextColor(currentTheme.accentColor)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8); bottomMargin = dp(8) }
+    }
+
+    private fun makeSwitchCard(
+        title: String,
+        subtitle: String,
+        checked: Boolean,
+        onToggle: (Boolean) -> Unit
+    ): LinearLayout {
+        val t = currentTheme
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(t.cardBg)
+                setStroke(dp(1), t.borderColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+
+            val col = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(10)
+                }
+            }
+            col.addView(TextView(context).apply {
+                text = title
+                textSize = 14f
+                paint.isFakeBoldText = true
+                setTextColor(t.textPrimary)
+            })
+            col.addView(TextView(context).apply {
+                text = subtitle
+                textSize = 11.5f
+                setTextColor(t.textSecondary)
+            })
+
+            val sw = SwitchCompat(context).apply {
+                isChecked = checked
+                setOnCheckedChangeListener { _, v -> onToggle(v) }
+            }
+            addView(col)
+            addView(sw)
+            setOnClickListener { sw.toggle() }
+        }
+    }
+
+    private fun makeSegmentBtn(label: String, selected: Boolean, addEndMargin: Boolean, onClick: () -> Unit): TextView {
+        val t = currentTheme
+        return TextView(context).apply {
+            text = label
+            textSize = 13f
+            paint.isFakeBoldText = selected
+            gravity = Gravity.CENTER
+            setTextColor(if (selected) Color.WHITE else t.textPrimary)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(if (selected) t.accentColor else t.cardBg)
+                setStroke(dp(1), if (selected) Color.TRANSPARENT else t.borderColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                if (addEndMargin) marginEnd = dp(6)
+            }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun makeActionCard(label: String, primary: Boolean, onClick: () -> Unit): TextView {
+        val t = currentTheme
+        return TextView(context).apply {
+            text = label
+            textSize = 13.5f
+            paint.isFakeBoldText = true
+            gravity = Gravity.CENTER
+            setTextColor(if (primary) Color.WHITE else t.textPrimary)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(if (primary) t.accentColor else t.cardBg)
+                setStroke(dp(1), if (primary) Color.TRANSPARENT else t.borderColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+            setOnClickListener { onClick() }
+        }
     }
 
     private fun isCurrentDefaultLauncher(): Boolean {
@@ -300,10 +720,9 @@ class SettingsDialog(
     }
 
     private fun openHomeSettings() {
-        try {
-            context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-        } catch (_: Exception) {
-            context.startActivity(Intent(Settings.ACTION_SETTINGS))
-        }
+        try { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+        catch (_: Exception) { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
     }
+
+    private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 }

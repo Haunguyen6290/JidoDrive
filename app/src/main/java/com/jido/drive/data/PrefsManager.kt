@@ -24,12 +24,16 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putString(KEY_RIGHT_PKG, value).apply()
 
     var themePreset: JidoThemePreset
-        get() = JidoThemePreset.fromId(prefs.getString(KEY_THEME_PRESET, JidoThemePreset.MIDNIGHT_BLUE.id))
+        get() = JidoThemePreset.fromId(prefs.getString(KEY_THEME_PRESET, JidoThemePreset.BLUR_DARK.id))
         set(value) = prefs.edit().putString(KEY_THEME_PRESET, value.id).apply()
 
     var autoDayNight: Boolean
         get() = prefs.getBoolean(KEY_AUTO_DAY_NIGHT, false)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_DAY_NIGHT, value).apply()
+
+    var wallpaperEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WALLPAPER_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_WALLPAPER_ENABLED, value).apply()
 
     var externalVoicePackage: String?
         get() = prefs.getString(KEY_EXT_VOICE_PKG, null)
@@ -41,7 +45,7 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putInt(KEY_SPLIT_RATIO, value.coerceIn(30, 70)).apply()
 
     var dockPosition: DockPosition
-        get() = DockPosition.from(prefs.getString(KEY_DOCK_POS, DockPosition.LEFT.value))
+        get() = DockPosition.from(prefs.getString(KEY_DOCK_POS, DockPosition.BOTTOM.value))
         set(value) = prefs.edit().putString(KEY_DOCK_POS, value.value).apply()
 
     var autoHideHeaders: Boolean
@@ -161,7 +165,7 @@ class PrefsManager(context: Context) {
     fun getBootPreset(): SplitPreset? = getPresets().firstOrNull { it.isBootDefault }
 
     companion object {
-        const val MAX_PINNED_APPS = 4
+        const val MAX_PINNED_APPS = 6
         private const val KEY_LEFT_PKG = "left_pane_pkg"
         private const val KEY_RIGHT_PKG = "right_pane_pkg"
         private const val KEY_SPLIT_RATIO = "split_ratio_percent"
@@ -175,6 +179,7 @@ class PrefsManager(context: Context) {
         private const val KEY_LAST_OTA_CHECK = "last_ota_check_ms"
         private const val KEY_THEME_PRESET = "jido_theme_preset"
         private const val KEY_AUTO_DAY_NIGHT = "jido_auto_day_night"
+        private const val KEY_WALLPAPER_ENABLED = "jido_wallpaper_enabled"
         private const val KEY_EXT_VOICE_PKG = "jido_ext_voice_pkg"
     }
 }

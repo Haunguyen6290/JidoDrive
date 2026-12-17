@@ -9,6 +9,7 @@ anh demo/
 
 # Local environment & signing secrets (NEVER commit to public repo!)
 local.properties
+KEYSTORE_BASE64.txt
 app/keystore/*.jks
 app/keystore/*.keystore
 *.apk

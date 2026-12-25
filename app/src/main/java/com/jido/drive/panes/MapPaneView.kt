@@ -34,7 +34,8 @@ class MapPaneView(
     private val onRequestLocationPermission: () -> Unit,
     private val onOpenExternalNav: () -> Unit,
     private val onFirstLocationFix: (() -> Unit)? = null,
-    private val getSpeedOffsetKmh: () -> Int = { 0 }
+    private val getSpeedOffsetKmh: () -> Int = { 0 },
+    private val onSpeedUpdated: ((displayKmh: Int, gpsFixed: Boolean) -> Unit)? = null
 ) : FrameLayout(context) {
 
     private val mapView: MapView
@@ -229,6 +230,7 @@ class MapPaneView(
             (lastRawSpeedKmh + getSpeedOffsetKmh()).coerceAtLeast(0)
         }
         tvSpeedNum.text = displayKmh.toString()
+        onSpeedUpdated?.invoke(displayKmh, hasNotifiedFirstFix)
     }
 
     private fun updateLocation(loc: Location) {

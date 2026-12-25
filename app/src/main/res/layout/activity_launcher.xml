@@ -1,589 +1,202 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootFrame"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_root">
+    android:background="#070B14">
 
-    <!-- Ambient Automotive Wallpaper behind frosted glass panels -->
+    <!-- Optional ambient wallpaper (OFF by default for razor-sharp LCD contrast; toggle in Settings) -->
     <ImageView
         android:id="@+id/ivWallpaper"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="Hình nền Jido Drive"
         android:scaleType="centerCrop"
-        android:src="@drawable/bg_jido_splash" />
+        android:src="@drawable/bg_jido_splash"
+        android:visibility="gone" />
 
-    <!-- Subtle tint veil synced with active Light/Dark theme -->
     <View
         android:id="@+id/wallpaperScrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#88060B16" />
+        android:background="#070B14" />
 
-    <!-- Main Workspace + 4-Way Floating Glass Dock -->
+    <!-- DUDU OS 7 Borderless Cockpit Layout -->
     <LinearLayout
         android:id="@+id/rootContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="10dp">
+        android:paddingStart="18dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="18dp"
+        android:paddingBottom="12dp">
 
-        <!-- Main Split Workspace (Horizontal on Landscape, Vertical on Portrait) -->
+        <!-- 1. Top Minimal Status Bar (Clock + Lunar Date | 4G · Wi-Fi · BT · GPS) -->
         <LinearLayout
-            android:id="@+id/splitContainer"
+            android:id="@+id/topStatusBar"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:orientation="horizontal">
-
-            <!-- Left / Top Pane -->
-            <LinearLayout
-                android:id="@+id/paneLeft"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="40"
-                android:background="@drawable/bg_pane_frame"
-                android:clipToOutline="true"
-                android:orientation="vertical">
-
-                <LinearLayout
-                    android:id="@+id/headerLeft"
-                    android:layout_width="match_parent"
-                    android:layout_height="40dp"
-                    android:background="@drawable/bg_pane_header"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp">
-
-                    <ImageButton
-                        android:id="@+id/btnBackLeft"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Quay lại ô trái"
-                        android:padding="9dp"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_back" />
-
-                    <LinearLayout
-                        android:id="@+id/btnTitleLeft"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:background="?attr/selectableItemBackground"
-                        android:gravity="center"
-                        android:orientation="horizontal">
-
-                        <ImageView
-                            android:id="@+id/ivIconLeft"
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
-                            android:layout_marginEnd="6dp"
-                            android:visibility="gone" />
-
-                        <TextView
-                            android:id="@+id/tvTitleLeft"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="Ô trái ▾"
-                            android:textColor="@color/text_primary"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <ImageButton
-                        android:id="@+id/btnExpandLeft"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Toàn màn hình ô trái"
-                        android:padding="9dp"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_fullscreen" />
-                </LinearLayout>
-
-                <FrameLayout
-                    android:id="@+id/bodyLeft"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1">
-
-                    <LinearLayout
-                        android:id="@+id/emptyLeft"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:orientation="vertical"
-                        android:padding="16dp">
-
-                        <ImageView
-                            android:id="@+id/ivEmptyLeftPlus"
-                            android:layout_width="64dp"
-                            android:layout_height="64dp"
-                            android:background="@drawable/bg_circle_plus"
-                            android:padding="16dp"
-                            android:src="@drawable/ic_plus" />
-
-                        <TextView
-                            android:id="@+id/tvEmptyLeftHint"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
-                            android:gravity="center"
-                            android:text="@string/choose_app_for_pane"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="14sp" />
-                    </LinearLayout>
-                </FrameLayout>
-            </LinearLayout>
-
-            <!-- Interactive Drag Divider -->
-            <FrameLayout
-                android:id="@+id/dividerContainer"
-                android:layout_width="14dp"
-                android:layout_height="match_parent"
-                android:clickable="true"
-                android:focusable="true">
-
-                <View
-                    android:id="@+id/dividerPill"
-                    android:layout_width="5dp"
-                    android:layout_height="68dp"
-                    android:layout_gravity="center"
-                    android:background="@drawable/bg_divider_pill" />
-            </FrameLayout>
-
-            <!-- Right Column (holds paneRight + optional paneSubRight in THREE_ZONE 3-pane mode) -->
-            <LinearLayout
-                android:id="@+id/rightColumn"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="60"
-                android:orientation="vertical">
-
-                <!-- Right / Top-Right Pane -->
-                <LinearLayout
-                    android:id="@+id/paneRight"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_pane_frame"
-                    android:clipToOutline="true"
-                    android:orientation="vertical">
-
-                    <LinearLayout
-                        android:id="@+id/headerRight"
-                        android:layout_width="match_parent"
-                        android:layout_height="40dp"
-                        android:background="@drawable/bg_pane_header"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingStart="4dp"
-                        android:paddingEnd="4dp">
-
-                        <ImageButton
-                            android:id="@+id/btnBackRight"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="Quay lại ô phải"
-                            android:padding="9dp"
-                            android:scaleType="centerInside"
-                            android:src="@drawable/ic_back" />
-
-                        <LinearLayout
-                            android:id="@+id/btnTitleRight"
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_weight="1"
-                            android:background="?attr/selectableItemBackground"
-                            android:gravity="center"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:id="@+id/ivIconRight"
-                                android:layout_width="18dp"
-                                android:layout_height="18dp"
-                                android:layout_marginEnd="6dp"
-                                android:visibility="gone" />
-
-                            <TextView
-                                android:id="@+id/tvTitleRight"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:maxLines="1"
-                                android:text="Ô phải ▾"
-                                android:textColor="@color/text_primary"
-                                android:textSize="13sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
-
-                        <ImageButton
-                            android:id="@+id/btnExpandRight"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="Toàn màn hình ô phải"
-                            android:padding="9dp"
-                            android:scaleType="centerInside"
-                            android:src="@drawable/ic_fullscreen" />
-                    </LinearLayout>
-
-                    <FrameLayout
-                        android:id="@+id/bodyRight"
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1">
-
-                        <LinearLayout
-                            android:id="@+id/emptyRight"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:gravity="center"
-                            android:orientation="vertical"
-                            android:padding="16dp">
-
-                            <ImageView
-                                android:id="@+id/ivEmptyRightPlus"
-                                android:layout_width="64dp"
-                                android:layout_height="64dp"
-                                android:background="@drawable/bg_circle_plus"
-                                android:padding="16dp"
-                                android:src="@drawable/ic_plus" />
-
-                            <TextView
-                                android:id="@+id/tvEmptyRightHint"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="12dp"
-                                android:gravity="center"
-                                android:text="@string/choose_app_for_pane"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="14sp" />
-                        </LinearLayout>
-                    </FrameLayout>
-                </LinearLayout>
-
-                <!-- 3rd Sub-Right Pane (visible in THREE_ZONE 3-pane CarPlay dashboard mode) -->
-                <LinearLayout
-                    android:id="@+id/paneSubRight"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_marginTop="8dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_pane_frame"
-                    android:clipToOutline="true"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <LinearLayout
-                        android:id="@+id/headerSubRight"
-                        android:layout_width="match_parent"
-                        android:layout_height="36dp"
-                        android:background="@drawable/bg_pane_header"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="4dp">
-
-                        <LinearLayout
-                            android:id="@+id/btnTitleSubRight"
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_weight="1"
-                            android:background="?attr/selectableItemBackground"
-                            android:gravity="center"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:id="@+id/tvTitleSubRight"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:maxLines="1"
-                                android:text="Đồng hồ kim ▾"
-                                android:textColor="@color/text_primary"
-                                android:textSize="12.5sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
-
-                        <ImageButton
-                            android:id="@+id/btnExpandSubRight"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="Toàn màn hình ô phụ"
-                            android:padding="8dp"
-                            android:scaleType="centerInside"
-                            android:src="@drawable/ic_fullscreen" />
-                    </LinearLayout>
-
-                    <FrameLayout
-                        android:id="@+id/bodySubRight"
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1" />
-                </LinearLayout>
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- 4-Way Floating Frosted Glass Dock (Default: BOTTOM horizontal CarPlay bar) -->
-        <LinearLayout
-            android:id="@+id/dockContainer"
-            android:layout_width="match_parent"
-            android:layout_height="76dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_dock"
+            android:layout_height="34dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="6dp">
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
 
-            <!-- Clock + Date + Vietnamese Lunar Date (Tap -> Monthly Lunar Calendar!) -->
             <LinearLayout
-                android:id="@+id/clockBlock"
+                android:id="@+id/statusDateBlock"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:paddingStart="6dp"
-                android:paddingEnd="8dp">
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
                 <TextView
                     android:id="@+id/tvClock"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_clock_pill"
-                    android:gravity="center"
                     android:maxLines="1"
-                    android:paddingStart="10dp"
-                    android:paddingTop="2dp"
-                    android:paddingEnd="10dp"
-                    android:paddingBottom="2dp"
                     android:singleLine="true"
-                    android:text="00:00"
-                    android:textColor="@color/text_dark"
-                    android:textSize="15sp"
+                    android:text="15:20"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
                     android:textStyle="bold" />
 
-                <LinearLayout
-                    android:id="@+id/dateLunarRow"
+                <View
+                    android:id="@+id/clockDivider"
+                    android:layout_width="1dp"
+                    android:layout_height="14dp"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="12dp"
+                    android:background="#33FFFFFF" />
+
+                <TextView
+                    android:id="@+id/tvDateLunar"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:gravity="center"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvDate"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:singleLine="true"
-                        android:text="T5 17/12"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10.5sp" />
-
-                    <TextView
-                        android:id="@+id/tvLunarDate"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:maxLines="1"
-                        android:singleLine="true"
-                        android:text="9/11 ÂL"
-                        android:textColor="@color/jido_cyan"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
+                    android:maxLines="1"
+                    android:singleLine="true"
+                    android:text="Th 5, 25/12 · 16/11 ÂL"
+                    android:textColor="#CBD5E1"
+                    android:textSize="13.5sp" />
             </LinearLayout>
 
-            <!-- Status Row: 4G / WiFi / BT (Tap -> Frosted Glass Control Center!) -->
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <!-- Right Status Icons (Tap -> 2-Column Control Center) -->
             <LinearLayout
-                android:id="@+id/statusRow"
+                android:id="@+id/statusIconsBlock"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
-                android:gravity="center"
+                android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="6dp"
-                android:paddingEnd="8dp">
-
-                <ImageView
-                    android:id="@+id/ivSignal"
-                    android:layout_width="14dp"
-                    android:layout_height="14dp"
-                    android:src="@drawable/ic_signal" />
+                android:paddingStart="8dp"
+                android:paddingEnd="4dp">
 
                 <TextView
                     android:id="@+id/tvNetType"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="2dp"
+                    android:layout_marginEnd="4dp"
                     android:text="4G"
-                    android:textColor="#38BDF8"
-                    android:textSize="10sp"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <ImageView
+                    android:id="@+id/ivSignal"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginEnd="10dp"
+                    android:src="@drawable/ic_signal" />
+
+                <ImageView
                     android:id="@+id/ivWifi"
-                    android:layout_width="14dp"
-                    android:layout_height="14dp"
-                    android:layout_marginStart="5dp"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginEnd="10dp"
                     android:src="@drawable/ic_wifi" />
 
                 <ImageView
                     android:id="@+id/ivBluetooth"
-                    android:layout_width="14dp"
-                    android:layout_height="14dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginEnd="10dp"
                     android:src="@drawable/ic_bluetooth" />
-            </LinearLayout>
-
-            <!-- All Apps Drawer Quick Button -->
-            <ImageButton
-                android:id="@+id/btnAllApps"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Tất cả ứng dụng"
-                android:padding="6dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_apps_circle" />
-
-            <!-- Pinned Apps Container -->
-            <LinearLayout
-                android:id="@+id/pinnedAppsContainer"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="horizontal"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp" />
-
-            <!-- Embedded Mini Now-Playing Music Pill (shown in horizontal BOTTOM / TOP Dock) -->
-            <LinearLayout
-                android:id="@+id/dockMiniMusic"
-                android:layout_width="wrap_content"
-                android:layout_height="52dp"
-                android:layout_marginEnd="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp">
 
                 <ImageView
-                    android:id="@+id/ivMiniArt"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:scaleType="centerCrop"
-                    android:src="@drawable/jido_orb_idle" />
-
-                <LinearLayout
-                    android:layout_width="118dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginEnd="6dp"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvMiniTrack"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="Chưa phát nhạc"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvMiniArtist"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="MVtube / Spotify"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10sp" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/btnMiniPlay"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:gravity="center"
-                    android:text="▶"
-                    android:textColor="@color/white"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnMiniNext"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
-                    android:layout_marginStart="4dp"
-                    android:gravity="center"
-                    android:text="⏭"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
+                    android:id="@+id/ivGps"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_gps_pin" />
             </LinearLayout>
-
-            <!-- Utility Buttons: OEM Car · Layout · Settings -->
-            <ImageButton
-                android:id="@+id/btnOemCar"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Về màn hình xe"
-                android:padding="7dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_car_oem" />
-
-            <ImageButton
-                android:id="@+id/btnLayout"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Bố cục chia đôi"
-                android:padding="7dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_split_layout" />
-
-            <ImageButton
-                android:id="@+id/btnSettings"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Cài đặt"
-                android:padding="7dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_settings" />
-
-            <!-- JidoTalk 4-State Vector Voice Orb -->
-            <ImageButton
-                android:id="@+id/btnJidoVoiceOrb"
-                android:layout_width="52dp"
-                android:layout_height="52dp"
-                android:layout_marginStart="4dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="JidoTalk Giọng nói"
-                android:padding="2dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/jido_orb_idle" />
         </LinearLayout>
+
+        <!-- 2. Main Borderless 3-Card Cockpit Area (ZERO window title bars!) -->
+        <LinearLayout
+            android:id="@+id/cardsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="10dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <!-- Left Hero Card (57%): 3D SUV + Arc Speedometer / Live Map -->
+            <FrameLayout
+                android:id="@+id/heroCardContainer"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="14dp"
+                android:layout_weight="57" />
+
+            <!-- Right 2-Card Stack (43%): Weather/Lunar (Top) + Now Playing Media (Bottom) -->
+            <LinearLayout
+                android:id="@+id/rightCardStack"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="43"
+                android:orientation="vertical">
+
+                <FrameLayout
+                    android:id="@+id/weatherCardContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginBottom="14dp"
+                    android:layout_weight="48" />
+
+                <FrameLayout
+                    android:id="@+id/mediaCardContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="52" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 3. Bottom Centered Floating DUDU OS Dock Pill -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp">
+
+            <LinearLayout
+                android:id="@+id/dockContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="8dp" />
+        </FrameLayout>
     </LinearLayout>
 
 </FrameLayout>

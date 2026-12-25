@@ -65,7 +65,7 @@ class DuduHeroCockpitView(
         }
 
         ivCarHero = ImageView(context).apply {
-            setImageResource(R.drawable.bg_car_cuv)
+            setImageResource(R.drawable.bg_dudu_hero_car)
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
             setOnLongClickListener {
@@ -110,12 +110,13 @@ class DuduHeroCockpitView(
         leftOverlay.addView(arcGauge)
 
         tvGpsStatus = TextView(context).apply {
-            text = "Đang bắt GPS..."
+            text = "Chạm cấp quyền GPS"
             textSize = 12f
-            setTextColor(0xFF94A3B8.toInt())
+            setTextColor(0xFFF5B731.toInt())
             gravity = Gravity.CENTER
             minimumHeight = dp(48)
             setPadding(dp(10), dp(6), dp(10), dp(6))
+            visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
             )
@@ -219,30 +220,24 @@ class DuduHeroCockpitView(
 
     fun refreshGpsPermissionUi() {
         if (!mapPaneView.hasLocationPermission()) {
+            tvGpsStatus.visibility = View.VISIBLE
             tvGpsStatus.text = "Chạm cấp quyền GPS"
             tvGpsStatus.setTextColor(0xFFF5B731.toInt())
-        } else if (!lastGpsFixed) {
-            tvGpsStatus.text = "Đang bắt GPS..."
-            tvGpsStatus.setTextColor(0xFF94A3B8.toInt())
+        } else {
+            tvGpsStatus.visibility = View.GONE
         }
     }
 
     fun updateSpeed(displayKmh: Int, gpsFixed: Boolean) {
         lastGpsFixed = gpsFixed
         arcGauge.setSpeed(displayKmh)
-        if (!mapPaneView.hasLocationPermission()) {
-            tvGpsStatus.text = "Chạm cấp quyền GPS"
-            tvGpsStatus.setTextColor(0xFFF5B731.toInt())
-        } else {
-            tvGpsStatus.text = if (gpsFixed) "GPS hoạt động" else "Đang bắt GPS..."
-            tvGpsStatus.setTextColor(if (gpsFixed) resolveGaugeAccent() else 0xFF94A3B8.toInt())
-        }
+        refreshGpsPermissionUi()
     }
 
     fun applyCarAppearance(
         renderedBitmap: Bitmap?,
         colorPreset: CarColorPreset,
-        fallbackResId: Int = R.drawable.bg_car_cuv,
+        fallbackResId: Int = R.drawable.bg_dudu_hero_car,
         isCustomPhoto: Boolean = false,
         flipHorizontal: Boolean = false
     ) {

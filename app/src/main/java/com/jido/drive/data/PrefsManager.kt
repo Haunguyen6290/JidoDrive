@@ -88,9 +88,9 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt(KEY_GPS_SPEED_OFFSET, 0).coerceIn(-5, 10)
         set(value) = prefs.edit().putInt(KEY_GPS_SPEED_OFFSET, value.coerceIn(-5, 10)).apply()
 
-    /** ID mẫu xe trong Gara 3D ("cuv", "mini", "suv", "sedan", "hypercar", "custom") */
+    /** ID mẫu xe trong Gara 3D ("suv", "custom", hoặc ID xe online) */
     var carModelId: String
-        get() = prefs.getString(KEY_CAR_MODEL_ID, CarGarageRepository.MODEL_CUV) ?: CarGarageRepository.MODEL_CUV
+        get() = prefs.getString(KEY_CAR_MODEL_ID, CarGarageRepository.MODEL_SUV) ?: CarGarageRepository.MODEL_SUV
         set(value) = prefs.edit().putString(KEY_CAR_MODEL_ID, value).apply()
 
     /** Tông màu xe / ánh sáng buồng lái trong Gara 3D */

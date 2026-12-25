@@ -72,63 +72,54 @@ enum class CarColorPreset(
  */
 object CarGarageRepository {
 
-    const val MODEL_MINI = "mini"
-    const val MODEL_CUV = "cuv"
     const val MODEL_SUV = "suv"
     const val MODEL_SEDAN = "sedan"
+    const val MODEL_MINI = "compact_ev"
+    const val MODEL_MPV = "mpv"
     const val MODEL_PICKUP = "pickup"
-    const val MODEL_HYPERCAR = "hypercar"
     const val MODEL_CUSTOM = "custom"
     private const val CUSTOM_FILE_NAME = "custom_hero_car.jpg"
 
     val builtInModels: List<CarModelOption> = listOf(
         CarModelOption(
-            id = MODEL_CUV,
-            name = "CUV",
-            subtitle = "Crossover đô thị",
-            localResId = R.drawable.bg_car_cuv,
-            maskResId = R.drawable.mask_car_cuv,
-            plateQuad = floatArrayOf(0.422f, 0.630f, 0.542f, 0.638f, 0.541f, 0.678f, 0.421f, 0.670f)
-        ),
-        CarModelOption(
-            id = MODEL_MINI,
-            name = "MINI",
-            subtitle = "Hatchback đô thị",
-            localResId = R.drawable.bg_car_mini,
-            maskResId = R.drawable.mask_car_mini,
-            plateQuad = floatArrayOf(0.450f, 0.648f, 0.576f, 0.654f, 0.575f, 0.696f, 0.449f, 0.690f)
-        ),
-        CarModelOption(
             id = MODEL_SUV,
-            name = "SUV",
-            subtitle = "SUV đa dụng",
-            localResId = R.drawable.bg_car_suv,
+            name = "CUV / SUV 5 chỗ",
+            subtitle = "Tucson · CX-5 · VF 7",
+            localResId = R.drawable.bg_dudu_hero_car,
             maskResId = R.drawable.mask_car_suv,
-            plateQuad = floatArrayOf(0.432f, 0.614f, 0.562f, 0.620f, 0.561f, 0.662f, 0.431f, 0.656f)
+            plateQuad = floatArrayOf(0.388f, 0.598f, 0.486f, 0.610f, 0.485f, 0.648f, 0.387f, 0.634f)
         ),
         CarModelOption(
             id = MODEL_SEDAN,
-            name = "SEDAN",
-            subtitle = "Sedan sang trọng",
+            name = "Sedan Thể Thao",
+            subtitle = "Mazda 3 · Camry · Accent",
             localResId = R.drawable.bg_car_sedan,
             maskResId = R.drawable.mask_car_sedan,
-            plateQuad = floatArrayOf(0.422f, 0.645f, 0.542f, 0.652f, 0.541f, 0.692f, 0.421f, 0.685f)
+            plateQuad = floatArrayOf(0.378f, 0.640f, 0.448f, 0.648f, 0.447f, 0.684f, 0.377f, 0.675f)
+        ),
+        CarModelOption(
+            id = MODEL_MINI,
+            name = "Mini / Xe Đô Thị",
+            subtitle = "VF 3 · VF 5 · Hatchback",
+            localResId = R.drawable.bg_car_compact_ev,
+            maskResId = R.drawable.mask_car_mini,
+            plateQuad = floatArrayOf(0.402f, 0.625f, 0.488f, 0.635f, 0.487f, 0.673f, 0.401f, 0.661f)
+        ),
+        CarModelOption(
+            id = MODEL_MPV,
+            name = "MPV / SUV 7 chỗ",
+            subtitle = "Xpander · Carnival · SantaFe",
+            localResId = R.drawable.bg_car_mpv,
+            maskResId = R.drawable.mask_car_mpv,
+            plateQuad = floatArrayOf(0.346f, 0.662f, 0.412f, 0.671f, 0.411f, 0.714f, 0.345f, 0.703f)
         ),
         CarModelOption(
             id = MODEL_PICKUP,
-            name = "PICKUP",
-            subtitle = "Bán tải đa địa hình",
+            name = "Bán tải (Pickup)",
+            subtitle = "Ford Ranger · Triton",
             localResId = R.drawable.bg_car_pickup,
             maskResId = R.drawable.mask_car_pickup,
-            plateQuad = floatArrayOf(0.436f, 0.568f, 0.568f, 0.575f, 0.567f, 0.618f, 0.435f, 0.611f)
-        ),
-        CarModelOption(
-            id = MODEL_HYPERCAR,
-            name = "HYPERCAR",
-            subtitle = "Siêu xe hiệu suất cao",
-            localResId = R.drawable.bg_car_hypercar,
-            maskResId = R.drawable.mask_car_hypercar,
-            plateQuad = floatArrayOf(0.456f, 0.706f, 0.566f, 0.712f, 0.565f, 0.750f, 0.455f, 0.744f)
+            plateQuad = floatArrayOf(0.456f, 0.678f, 0.534f, 0.684f, 0.533f, 0.722f, 0.455f, 0.715f)
         )
     )
 

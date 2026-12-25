@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.jido.drive.R
 import com.jido.drive.data.CarColorPreset
+import com.jido.drive.data.LicensePlateStyle
 import com.jido.drive.model.JidoThemePreset
 
 /**
@@ -39,6 +40,7 @@ class DuduHeroCockpitView(
     private val mapLayer: FrameLayout
     private val ivCarHero: ImageView
     private val customPhotoScrim: View
+    private val licensePlateView: VnLicensePlateView
     private val arcGauge: ArcSpeedometerView
     private val tvGpsStatus: TextView
     private val btnToggleMap: LinearLayout
@@ -146,6 +148,17 @@ class DuduHeroCockpitView(
         leftOverlay.addView(btnToggleMap)
         cockpitLayer.addView(leftOverlay)
 
+        // Authentic Vietnamese License Plate Badge at Top-Right of the 3D Hero Card
+        licensePlateView = VnLicensePlateView(context).apply {
+            visibility = View.GONE
+            layoutParams = LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            ).apply { topMargin = dp(16); marginEnd = dp(16) }
+            setOnClickListener { onOpenCarGarage() }
+        }
+        cockpitLayer.addView(licensePlateView)
+
         // 2. Live OpenStreetMap Layer (toggled in-place!)
         mapLayer = FrameLayout(context).apply {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
@@ -236,6 +249,16 @@ class DuduHeroCockpitView(
         }
     }
 
+    fun applyLicensePlate(plateText: String, style: LicensePlateStyle) {
+        val clean = plateText.trim().uppercase()
+        if (clean.isBlank()) {
+            licensePlateView.visibility = View.GONE
+        } else {
+            licensePlateView.visibility = View.VISIBLE
+            licensePlateView.setPlate(clean, style)
+        }
+    }
+
     fun applyTheme(theme: JidoThemePreset) {
         activeTheme = theme
         background = GradientDrawable().apply {
@@ -254,6 +277,73 @@ class DuduHeroCockpitView(
     private fun resolveGaugeAccent(): Int = activeColorPreset.accentOverride ?: activeTheme.accentColor
 
     private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+
+    /**
+     * Authentic Vietnamese long-format automotive license plate badge
+     * (White private / Yellow commercial / Dark VIP) with crisp inner frame & corner rivets.
+     */
+    private class VnLicensePlateView(context: Context) : FrameLayout(context) {
+        private val innerFrame: LinearLayout
+        private val dotLeft: View
+        private val dotRight: View
+        private val tvPlate: TextView
+
+        init {
+            minimumHeight = dp(48)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            elevation = dp(6).toFloat()
+
+            innerFrame = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+            }
+
+            dotLeft = makeRivet()
+            dotRight = makeRivet()
+            tvPlate = TextView(context).apply {
+                textSize = 15.5f
+                letterSpacing = 0.08f
+                paint.isFakeBoldText = true
+                maxLines = 1
+                gravity = Gravity.CENTER
+                setPadding(dp(8), 0, dp(8), 0)
+            }
+
+            innerFrame.addView(dotLeft)
+            innerFrame.addView(tvPlate)
+            innerFrame.addView(dotRight)
+            addView(innerFrame)
+        }
+
+        private fun makeRivet(): View = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(4), dp(4))
+        }
+
+        fun setPlate(text: String, style: LicensePlateStyle) {
+            tvPlate.text = text
+            tvPlate.setTextColor(style.textColor)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(style.bgColor)
+                setStroke(dp(1), style.borderColor)
+            }
+            innerFrame.background = GradientDrawable().apply {
+                cornerRadius = dp(5).toFloat()
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(2), style.borderColor)
+            }
+            val rivetBg = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor((style.borderColor and 0x00FFFFFF) or 0x88000000.toInt())
+            }
+            dotLeft.background = rivetBg
+            dotRight.background = rivetBg.constantState?.newDrawable()?.mutate() ?: rivetBg
+        }
+
+        private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+    }
 
     /**
      * Custom Canvas-drawn DUDU OS 7 Glowing Arc Speedometer (0..140 km/h sweep, clamped up to 240).

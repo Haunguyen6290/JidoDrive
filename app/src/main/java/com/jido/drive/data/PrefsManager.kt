@@ -103,6 +103,16 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_CAR_CUSTOM_FLIP_H, false)
         set(value) = prefs.edit().putBoolean(KEY_CAR_CUSTOM_FLIP_H, value).apply()
 
+    /** Biển số xe hiển thị trên buồng lái 3D (để trống = ẩn) */
+    var licensePlateText: String
+        get() = prefs.getString(KEY_LICENSE_PLATE_TEXT, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LICENSE_PLATE_TEXT, value.trim().uppercase().take(15)).apply()
+
+    /** Kiểu biển số: "white" (Biển trắng), "yellow" (Biển vàng DV), "dark" (Biển đen VIP) */
+    var licensePlateStyle: String
+        get() = prefs.getString(KEY_LICENSE_PLATE_STYLE, "white") ?: "white"
+        set(value) = prefs.edit().putString(KEY_LICENSE_PLATE_STYLE, value).apply()
+
     fun getPinnedApps(): List<String> {
         val raw = prefs.getString(KEY_PINNED_APPS, null) ?: return emptyList()
         return try {
@@ -271,5 +281,7 @@ class PrefsManager(context: Context) {
         private const val KEY_CAR_MODEL_ID = "jido_car_model_id"
         private const val KEY_CAR_COLOR_PRESET = "jido_car_color_preset"
         private const val KEY_CAR_CUSTOM_FLIP_H = "jido_car_custom_flip_h"
+        private const val KEY_LICENSE_PLATE_TEXT = "jido_license_plate_text"
+        private const val KEY_LICENSE_PLATE_STYLE = "jido_license_plate_style"
     }
 }

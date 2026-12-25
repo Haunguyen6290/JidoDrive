@@ -20,10 +20,28 @@ data class CarModelOption(
     val id: String,
     val name: String,
     val subtitle: String,
+    val brand: String = "Mặc định",
     @DrawableRes val localResId: Int? = null,
     val remoteUrl: String? = null,
     val isCustom: Boolean = false
 )
+
+enum class LicensePlateStyle(
+    val id: String,
+    val label: String,
+    val bgColor: Int,
+    val borderColor: Int,
+    val textColor: Int
+) {
+    WHITE("white", "Biển Trắng", 0xFFF8FAFC.toInt(), 0xFF0F172A.toInt(), 0xFF0F172A.toInt()),
+    YELLOW("yellow", "Biển Vàng", 0xFFFACC15.toInt(), 0xFF0F172A.toInt(), 0xFF0F172A.toInt()),
+    DARK_VIP("dark", "Đen VIP", 0xE60B1220.toInt(), 0xFF94A3B8.toInt(), 0xFFF8FAFC.toInt());
+
+    companion object {
+        fun fromId(id: String?): LicensePlateStyle =
+            entries.firstOrNull { it.id == id } ?: WHITE
+    }
+}
 
 enum class CarColorPreset(
     val id: String,
@@ -261,6 +279,7 @@ object CarGarageRepository {
                         id = id,
                         name = name,
                         subtitle = o.optString("subtitle", "Gara Online"),
+                        brand = o.optString("brand", "Khác"),
                         remoteUrl = url
                     )
                 }

@@ -1,2 +1,65 @@
 [
+  {
+    "id": "hyundai_tucson",
+    "brand": "Hyundai",
+    "name": "Hyundai Tucson",
+    "subtitle": "CUV 5 chỗ · 2022–2026",
+    "imageUrl": "https://raw.githubusercontent.com/Haunguyen6290/JidoDrive/main/garage/images/hyundai_tucson.jpg"
+  },
+  {
+    "id": "vinfast_vf8",
+    "brand": "VinFast",
+    "name": "VinFast VF 8",
+    "subtitle": "SUV Điện hạng D",
+    "imageUrl": "https://raw.githubusercontent.com/Haunguyen6290/JidoDrive/main/garage/images/vinfast_vf8.jpg"
+  },
+  {
+    "id": "vinfast_vf7",
+    "brand": "VinFast",
+    "name": "VinFast VF 7",
+    "subtitle": "CUV Điện hạng C",
+    "imageUrl": "https://raw.githubusercontent.com/Haunguyen6290/JidoDrive/main/garage/images/vinfast_vf7.jpg"
+  },
+  {
+    "id": "vinfast_vf5",
+    "brand": "VinFast",
+    "name": "VinFast VF 5",
+    "subtitle": "SUV Điện Đô thị",
+    "imageUrl": "https://raw.githubusercontent.com/Haunguyen6290/JidoDrive/main/garage/images/vinfast_vf5.jpg"
+  },
+  {
+    "id": "toyota_corolla_cross",
+    "brand": "Toyota",
+    "name": "Toyota Corolla Cross",
+    "subtitle": "CUV 5 chỗ · 2020–2026",
+    "imageUrl": "https://raw.githubusercontent.com/Haunguyen6290/JidoDrive/main/garage/images/toyota_corolla_cross.jpg"
+  },
+  {
+    "id": "mazda_cx5",
+    "brand": "Mazda",
+    "name": "Mazda CX-5",
+    "subtitle": "CUV 5 chỗ · Kodo",
+    "imageUrl": "https://raw.githubusercontent.com/Haunguyen6290/JidoDrive/main/garage/images/mazda_cx5.jpg"
+  },
+  {
+    "id": "mazda_3",
+    "brand": "Mazda",
+    "name": "Mazda 3",
+    "subtitle": "Sedan hạng C",
+    "imageUrl": "https://raw.githubusercontent.com/Haunguyen6290/JidoDrive/main/garage/images/mazda_3.jpg"
+  },
+  {
+    "id": "mitsubishi_xpander",
+    "brand": "Mitsubishi",
+    "name": "Mitsubishi Xpander",
+    "subtitle": "MPV 7 chỗ gia đình",
+    "imageUrl": "https://raw.githubusercontent.com/Haunguyen6290/JidoDrive/main/garage/images/mitsubishi_xpander.jpg"
+  },
+  {
+    "id": "ford_ranger",
+    "brand": "Ford",
+    "name": "Ford Ranger",
+    "subtitle": "Bán tải Next-Gen",
+    "imageUrl": "https://raw.githubusercontent.com/Haunguyen6290/JidoDrive/main/garage/images/ford_ranger.jpg"
+  }
 ]

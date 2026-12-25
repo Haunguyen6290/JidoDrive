@@ -11,11 +11,16 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputFilter
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.GridLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -26,6 +31,7 @@ import com.jido.drive.R
 import com.jido.drive.data.CarColorPreset
 import com.jido.drive.data.CarGarageRepository
 import com.jido.drive.data.CarModelOption
+import com.jido.drive.data.LicensePlateStyle
 import com.jido.drive.data.PrefsManager
 import com.jido.drive.extension.DeviceLicenseGuard
 import com.jido.drive.extension.OtaUpdateManager
@@ -69,6 +75,7 @@ class SettingsDialog(
     private var needsRelaunch = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var cachedOnlineModels: List<CarModelOption>? = null
+    private var selectedOnlineBrand: String = "Tất cả"
 
     private lateinit var rootPanel: LinearLayout
     private lateinit var sidebarCol: LinearLayout
@@ -368,8 +375,121 @@ class SettingsDialog(
         }
         contentContainer.addView(colorGrid)
 
-        // Online Garage Extension (fetches optional garage/catalog.json from GitHub)
-        contentContainer.addView(makeSectionHeading("GARA ONLINE (TẢI THÊM MẪU XE TỪ GITHUB)"))
+        // ===== VIETNAMESE LICENSE PLATE CUSTOMIZATION =====
+        contentContainer.addView(makeSectionHeading("BIỂN SỐ XE HIỂN THỊ TRÊN BUỒNG LÁI"))
+        val plateCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(t.cardBg)
+                setStroke(dp(1), t.borderColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        val plateRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val etPlate = EditText(context).apply {
+            hint = "VD: 30K - 688.88"
+            setText(prefs.licensePlateText)
+            setTextColor(t.textPrimary)
+            setHintTextColor(t.textSecondary)
+            textSize = 15f
+            paint.isFakeBoldText = true
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            filters = arrayOf(InputFilter.AllCaps(), InputFilter.LengthFilter(15))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(t.headerBg)
+                setStroke(dp(1), t.borderColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) }
+        }
+        fun hideKb(v: View) {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(v.windowToken, 0)
+        }
+        fun commitPlate() {
+            prefs.licensePlateText = etPlate.text?.toString().orEmpty()
+            hideKb(etPlate)
+            onLayoutPreviewChanged()
+            Toast.makeText(
+                context,
+                if (prefs.licensePlateText.isBlank()) "Đã ẩn biển số xe" else "Đã lưu biển số ${prefs.licensePlateText}",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        etPlate.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                commitPlate(); true
+            } else false
+        }
+        val btnSavePlate = TextView(context).apply {
+            text = "Lưu"
+            textSize = 13.5f
+            paint.isFakeBoldText = true
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(t.accentColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(72), dp(48)).apply { marginEnd = dp(6) }
+            setOnClickListener { commitPlate() }
+        }
+        val btnClearPlate = TextView(context).apply {
+            text = "Ẩn"
+            textSize = 13f
+            paint.isFakeBoldText = true
+            gravity = Gravity.CENTER
+            setTextColor(t.textSecondary)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(t.headerBg)
+                setStroke(dp(1), t.borderColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(48))
+            setOnClickListener {
+                etPlate.setText("")
+                commitPlate()
+            }
+        }
+        plateRow.addView(etPlate)
+        plateRow.addView(btnSavePlate)
+        plateRow.addView(btnClearPlate)
+        plateCard.addView(plateRow)
+
+        val curPlateStyle = LicensePlateStyle.fromId(prefs.licensePlateStyle)
+        val styleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        LicensePlateStyle.entries.forEachIndexed { idx, st ->
+            styleRow.addView(
+                makeSegmentBtn(st.label, st == curPlateStyle, idx < LicensePlateStyle.entries.lastIndex) {
+                    prefs.licensePlateStyle = st.id
+                    if (etPlate.text.isNullOrBlank()) {
+                        etPlate.setText("30K - 688.88")
+                        prefs.licensePlateText = "30K - 688.88"
+                    }
+                    renderActiveSection()
+                    onLayoutPreviewChanged()
+                }
+            )
+        }
+        plateCard.addView(styleRow)
+        contentContainer.addView(plateCard)
+
+        // Online Garage Extension (fetches optional garage/catalog.json from GitHub, grouped by Brand)
+        contentContainer.addView(makeSectionHeading("GARA ONLINE — HÃNG XE TẠI VIỆT NAM"))
         val onlineHolder = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         contentContainer.addView(onlineHolder)
 
@@ -377,43 +497,119 @@ class SettingsDialog(
             onlineHolder.removeAllViews()
             if (items.isEmpty()) {
                 onlineHolder.addView(TextView(context).apply {
-                    text = "Chưa có gói xe mở rộng online (chạm giữ vào xe 3D ngoài màn chính để mở nhanh Gara)."
+                    text = "Chưa tải được kho xe online (kiểm tra kết nối 4G/Wi-Fi). Chạm giữ vào xe 3D để mở nhanh Gara."
                     textSize = 12f
                     setTextColor(t.textSecondary)
                     setPadding(dp(4), dp(2), dp(4), dp(8))
                 })
                 return
             }
-            items.forEach { item ->
-                val isCached = CarGarageRepository.getCachedOnlineFile(context, item.id).exists()
-                val isSel = prefs.carModelId == item.id
-                onlineHolder.addView(makeActionCard(
-                    label = when {
-                        isSel -> "✓ ${item.name} — Đang dùng"
-                        isCached -> "${item.name} · ${item.subtitle} (Đã tải)"
-                        else -> "⬇ Tải ${item.name} · ${item.subtitle}"
-                    },
-                    primary = isSel
-                ) {
-                    if (isCached) {
-                        prefs.carModelId = item.id
-                        renderActiveSection()
-                        onLayoutPreviewChanged()
-                    } else {
-                        scope.launch {
-                            Toast.makeText(context, "Đang tải ${item.name}...", Toast.LENGTH_SHORT).show()
-                            val ok = CarGarageRepository.downloadOnlineModel(context, item)
-                            if (ok) {
-                                prefs.carModelId = item.id
-                                renderActiveSection()
-                                onLayoutPreviewChanged()
-                            } else {
-                                Toast.makeText(context, "Tải thất bại, kiểm tra mạng 4G/Wi-Fi", Toast.LENGTH_SHORT).show()
-                            }
-                        }
+
+            // Horizontal Brand Filter Chips
+            val brands = listOf("Tất cả") + items.map { it.brand }.distinct()
+            if (selectedOnlineBrand !in brands) selectedOnlineBrand = "Tất cả"
+
+            val chipScroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+            val chipRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            brands.forEach { brand ->
+                val isBrandSel = brand == selectedOnlineBrand
+                chipRow.addView(TextView(context).apply {
+                    text = brand
+                    textSize = 12.5f
+                    paint.isFakeBoldText = isBrandSel
+                    gravity = Gravity.CENTER
+                    setTextColor(if (isBrandSel) Color.WHITE else t.textPrimary)
+                    setPadding(dp(14), dp(8), dp(14), dp(8))
+                    minimumHeight = dp(40)
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(18).toFloat()
+                        setColor(if (isBrandSel) t.accentColor else t.cardBg)
+                        setStroke(dp(1), if (isBrandSel) Color.TRANSPARENT else t.borderColor)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(6) }
+                    setOnClickListener {
+                        selectedOnlineBrand = brand
+                        renderOnlineList(items)
                     }
                 })
             }
+            chipScroll.addView(chipRow)
+            onlineHolder.addView(chipScroll)
+
+            val filtered = if (selectedOnlineBrand == "Tất cả") items else items.filter { it.brand == selectedOnlineBrand }
+            val grid = GridLayout(context).apply {
+                columnCount = 2
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+            filtered.forEachIndexed { idx, item ->
+                val isCached = CarGarageRepository.getCachedOnlineFile(context, item.id).exists()
+                val isSel = prefs.carModelId == item.id
+                val card = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        setColor(if (isSel) t.headerBg else t.cardBg)
+                        setStroke(if (isSel) dp(2) else dp(1), if (isSel) t.accentColor else t.borderColor)
+                    }
+                    layoutParams = GridLayout.LayoutParams().apply {
+                        width = 0
+                        height = LinearLayout.LayoutParams.WRAP_CONTENT
+                        columnSpec = GridLayout.spec(idx % 2, 1f)
+                        setMargins(dp(4), dp(4), dp(4), dp(4))
+                    }
+                    addView(TextView(context).apply {
+                        text = when {
+                            isSel -> "✓ ${item.name}"
+                            isCached -> item.name
+                            else -> "⬇ ${item.name}"
+                        }
+                        textSize = 13.5f
+                        paint.isFakeBoldText = true
+                        setTextColor(if (isSel) t.accentColor else t.textPrimary)
+                        maxLines = 1
+                    })
+                    addView(TextView(context).apply {
+                        text = if (isCached) "${item.brand} · Đã lưu máy" else "${item.brand} · ${item.subtitle}"
+                        textSize = 11f
+                        setTextColor(t.textSecondary)
+                        maxLines = 1
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(2) }
+                    })
+                    setOnClickListener {
+                        if (isCached) {
+                            prefs.carModelId = item.id
+                            renderActiveSection()
+                            onLayoutPreviewChanged()
+                        } else {
+                            scope.launch {
+                                Toast.makeText(context, "Đang tải ${item.name}...", Toast.LENGTH_SHORT).show()
+                                val ok = CarGarageRepository.downloadOnlineModel(context, item)
+                                if (ok) {
+                                    prefs.carModelId = item.id
+                                    renderActiveSection()
+                                    onLayoutPreviewChanged()
+                                } else {
+                                    Toast.makeText(context, "Tải thất bại, kiểm tra mạng 4G/Wi-Fi", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                }
+                grid.addView(card)
+            }
+            onlineHolder.addView(grid)
         }
 
         val existing = cachedOnlineModels

@@ -38,6 +38,7 @@ import com.jido.drive.R
 import com.jido.drive.data.AppRepository
 import com.jido.drive.data.CarColorPreset
 import com.jido.drive.data.CarGarageRepository
+import com.jido.drive.data.LicensePlateStyle
 import com.jido.drive.data.PrefsManager
 import com.jido.drive.databinding.ActivityLauncherBinding
 import com.jido.drive.engine.SplitWindowEngine
@@ -264,6 +265,10 @@ class LauncherActivity : AppCompatActivity() {
         val colorPreset = CarColorPreset.fromId(prefs.carColorPresetId)
         val isCustom = modelId == CarGarageRepository.MODEL_CUSTOM
         val flipH = prefs.carCustomFlipH
+        heroCockpitView.applyLicensePlate(
+            prefs.licensePlateText,
+            LicensePlateStyle.fromId(prefs.licensePlateStyle)
+        )
         val builtInRes = CarGarageRepository.builtInModels.firstOrNull { it.id == modelId }?.localResId
         if (builtInRes != null) {
             heroCockpitView.applyCarAppearance(null, colorPreset, builtInRes, isCustomPhoto = false, flipHorizontal = false)

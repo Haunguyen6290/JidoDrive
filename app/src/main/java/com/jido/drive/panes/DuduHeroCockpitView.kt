@@ -240,24 +240,22 @@ class DuduHeroCockpitView(
     }
 
     fun applyCarAppearance(
-        customBitmap: Bitmap?,
+        renderedBitmap: Bitmap?,
         colorPreset: CarColorPreset,
         fallbackResId: Int = R.drawable.bg_dudu_hero_car,
         isCustomPhoto: Boolean = false,
-        isRealPhoto: Boolean = false,
         flipHorizontal: Boolean = false
     ) {
         activeColorPreset = colorPreset
-        if (customBitmap != null) {
-            ivCarHero.setImageBitmap(customBitmap)
+        if (renderedBitmap != null) {
+            ivCarHero.setImageBitmap(renderedBitmap)
         } else {
             ivCarHero.setImageResource(fallbackResId)
         }
-        // Keep real-world car photos natural & add smooth left scrim so speedometer stays razor-sharp
-        val keepNatural = isCustomPhoto || isRealPhoto
-        ivCarHero.colorFilter = if (keepNatural) null else colorPreset.toColorFilter()
+        // Body-only metallic paint is already composited into renderedBitmap; zero whole-image tint!
+        ivCarHero.colorFilter = null
         ivCarHero.scaleX = if (isCustomPhoto && flipHorizontal) -1f else 1f
-        customPhotoScrim.visibility = if (keepNatural) View.VISIBLE else View.GONE
+        customPhotoScrim.visibility = if (isCustomPhoto && renderedBitmap != null) View.VISIBLE else View.GONE
 
         arcGauge.setAccentColor(resolveGaugeAccent())
         if (lastGpsFixed) {

@@ -265,39 +265,37 @@ class LauncherActivity : AppCompatActivity() {
         val colorPreset = CarColorPreset.fromId(prefs.carColorPresetId)
         val isCustom = modelId == CarGarageRepository.MODEL_CUSTOM
         val flipH = prefs.carCustomFlipH
-        val meta = CarGarageRepository.findModelMetadata(this, modelId)
+        val meta = CarGarageRepository.findModelMetadata(modelId)
+        val fallbackRes = meta?.localResId ?: R.drawable.bg_dudu_hero_car
         val plateText = prefs.licensePlateText
         val plateStyle = LicensePlateStyle.fromId(prefs.licensePlateStyle)
 
-        val builtInRes = meta?.localResId
-        if (builtInRes != null) {
+        if (!isCustom && colorPreset == CarColorPreset.ORIGINAL) {
             heroCockpitView.applyCarAppearance(
-                customBitmap = null,
+                renderedBitmap = null,
                 colorPreset = colorPreset,
-                fallbackResId = builtInRes,
+                fallbackResId = fallbackRes,
                 isCustomPhoto = false,
-                isRealPhoto = meta.isRealPhoto,
                 flipHorizontal = false
             )
-            heroCockpitView.applyLicensePlate(plateText, plateStyle, meta.plateQuad)
+            heroCockpitView.applyLicensePlate(plateText, plateStyle, meta?.plateQuad)
             return
         }
+
         lifecycleScope.launch {
-            val bmp = CarGarageRepository.loadHeroBitmap(this@LauncherActivity, modelId)
-            val resolvedMeta = meta ?: CarGarageRepository.findModelMetadata(this@LauncherActivity, modelId)
+            val bmp = CarGarageRepository.loadPaintedCarBitmap(this@LauncherActivity, modelId, colorPreset)
             if (!isFinishing && !isDestroyed && ::heroCockpitView.isInitialized) {
                 heroCockpitView.applyCarAppearance(
-                    customBitmap = bmp,
+                    renderedBitmap = bmp,
                     colorPreset = colorPreset,
-                    fallbackResId = R.drawable.bg_dudu_hero_car,
+                    fallbackResId = fallbackRes,
                     isCustomPhoto = isCustom,
-                    isRealPhoto = resolvedMeta?.isRealPhoto == true,
                     flipHorizontal = flipH
                 )
                 heroCockpitView.applyLicensePlate(
                     plateText,
                     plateStyle,
-                    if (isCustom) null else resolvedMeta?.plateQuad
+                    if (isCustom) null else meta?.plateQuad
                 )
             }
         }

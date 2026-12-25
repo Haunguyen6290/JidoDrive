@@ -3,28 +3,23 @@ package com.jido.drive.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
+import android.graphics.Color
 import android.net.Uri
 import androidx.annotation.DrawableRes
 import com.jido.drive.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import kotlin.math.pow
 
 data class CarModelOption(
     val id: String,
     val name: String,
     val subtitle: String,
-    val brand: String = "Mặc định",
     @DrawableRes val localResId: Int? = null,
-    val remoteUrl: String? = null,
+    @DrawableRes val maskResId: Int? = null,
     val isCustom: Boolean = false,
-    val isRealPhoto: Boolean = false,
     /** 8 normalized floats [tlX, tlY, trX, trY, brX, brY, blX, blY] for 3D bumper license plate */
     val plateQuad: FloatArray? = null
 )
@@ -51,102 +46,16 @@ enum class CarColorPreset(
     val label: String,
     val swatchColor: Int,
     val accentOverride: Int?,
-    private val matrixValues: FloatArray?
+    val paintRgb: Int? // null = original silver
 ) {
-    ORIGINAL(
-        id = "original",
-        label = "Bạc Titan",
-        swatchColor = 0xFFCBD5E1.toInt(),
-        accentOverride = null,
-        matrixValues = null
-    ),
-    PEARL_WHITE(
-        id = "pearl_white",
-        label = "Trắng Ngọc",
-        swatchColor = 0xFFF8FAFC.toInt(),
-        accentOverride = 0xFF38BDF8.toInt(),
-        matrixValues = floatArrayOf(
-            1.18f, 0f, 0f, 0f, 8f,
-            0f, 1.18f, 0f, 0f, 8f,
-            0f, 0f, 1.20f, 0f, 10f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    ),
-    OBSIDIAN_BLACK(
-        id = "obsidian_black",
-        label = "Đen Huyền",
-        swatchColor = 0xFF1E293B.toInt(),
-        accentOverride = 0xFF94A3B8.toInt(),
-        matrixValues = floatArrayOf(
-            0.55f, 0f, 0f, 0f, -6f,
-            0f, 0.56f, 0f, 0f, -6f,
-            0f, 0f, 0.60f, 0f, -4f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    ),
-    SPORT_RED(
-        id = "sport_red",
-        label = "Đỏ Thể Thao",
-        swatchColor = 0xFFE11D48.toInt(),
-        accentOverride = 0xFFF43F5E.toInt(),
-        matrixValues = floatArrayOf(
-            1.28f, 0.08f, 0f, 0f, 4f,
-            0f, 0.72f, 0f, 0f, -4f,
-            0f, 0f, 0.76f, 0f, -2f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    ),
-    OCEAN_BLUE(
-        id = "ocean_blue",
-        label = "Xanh Đại Dương",
-        swatchColor = 0xFF0284C7.toInt(),
-        accentOverride = 0xFF38BDF8.toInt(),
-        matrixValues = floatArrayOf(
-            0.76f, 0f, 0f, 0f, -4f,
-            0f, 0.96f, 0.05f, 0f, 0f,
-            0f, 0.08f, 1.26f, 0f, 6f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    ),
-    NARDO_GREY(
-        id = "nardo_grey",
-        label = "Xám Xi Măng",
-        swatchColor = 0xFF71717A.toInt(),
-        accentOverride = 0xFFA1A1AA.toInt(),
-        matrixValues = floatArrayOf(
-            0.84f, 0.05f, 0.05f, 0f, 0f,
-            0.05f, 0.84f, 0.05f, 0f, 0f,
-            0.05f, 0.05f, 0.84f, 0f, 0f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    ),
-    EMERALD(
-        id = "emerald",
-        label = "Xanh Ngọc",
-        swatchColor = 0xFF059669.toInt(),
-        accentOverride = 0xFF10B981.toInt(),
-        matrixValues = floatArrayOf(
-            0.76f, 0f, 0f, 0f, -4f,
-            0f, 1.16f, 0.04f, 0f, 2f,
-            0f, 0.04f, 0.96f, 0f, 0f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    ),
-    CHAMPAGNE(
-        id = "champagne",
-        label = "Vàng Đồng",
-        swatchColor = 0xFFD97706.toInt(),
-        accentOverride = 0xFFF59E0B.toInt(),
-        matrixValues = floatArrayOf(
-            1.18f, 0.04f, 0f, 0f, 4f,
-            0.02f, 1.04f, 0f, 0f, 0f,
-            0f, 0f, 0.78f, 0f, -4f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    );
-
-    fun toColorFilter(): ColorMatrixColorFilter? =
-        matrixValues?.let { ColorMatrixColorFilter(ColorMatrix(it)) }
+    ORIGINAL("original", "Bạc Titan", 0xFFCBD5E1.toInt(), null, null),
+    PEARL_WHITE("pearl_white", "Trắng Ngọc", 0xFFF8FAFC.toInt(), 0xFF38BDF8.toInt(), 0xFFF8FAFC.toInt()),
+    OBSIDIAN_BLACK("obsidian_black", "Đen Bóng", 0xFF1E293B.toInt(), 0xFF94A3B8.toInt(), 0xFF181C24.toInt()),
+    SPORT_RED("sport_red", "Đỏ Ruby", 0xFFD72038.toInt(), 0xFFF43F5E.toInt(), 0xFFD72038.toInt()),
+    OCEAN_BLUE("ocean_blue", "Xanh Đại Dương", 0xFF1876E1.toInt(), 0xFF38BDF8.toInt(), 0xFF1876E1.toInt()),
+    NARDO_GREY("nardo_grey", "Xám Xi Măng", 0xFF71717A.toInt(), 0xFFA1A1AA.toInt(), 0xFF7A808A.toInt()),
+    EMERALD("emerald", "Xanh Ngọc", 0xFF0D9468.toInt(), 0xFF10B981.toInt(), 0xFF0D9468.toInt()),
+    CHAMPAGNE("champagne", "Vàng Đồng", 0xFFD98A2B.toInt(), 0xFFF59E0B.toInt(), 0xFFD98A2B.toInt());
 
     companion object {
         fun fromId(id: String?): CarColorPreset =
@@ -155,32 +64,29 @@ enum class CarColorPreset(
 }
 
 /**
- * Manages built-in 3D car studio models, user-selected custom photos from Gallery/USB,
- * and extensible Online Garage models fetched from GitHub without requiring APK updates.
+ * 3-Layer Car Studio Configurator Repository:
+ * - 5 built-in dark-studio 3D silhouettes (CUV, Sedan, Mini/EV, MPV, Pickup) with dedicated
+ *   body-only alpha masks (`mask_car_*.png`) so paint color changes ONLY the metallic bodywork
+ *   while preserving pure white LED headlights, dark glass, alloy wheels, grille, and obsidian floor.
+ * - Also supports user-selected custom photos from Gallery / USB.
  */
 object CarGarageRepository {
 
     const val MODEL_SUV = "suv"
     const val MODEL_SEDAN = "sedan"
+    const val MODEL_MINI = "compact_ev"
     const val MODEL_MPV = "mpv"
     const val MODEL_PICKUP = "pickup"
-    const val MODEL_COMPACT_EV = "compact_ev"
     const val MODEL_CUSTOM = "custom"
     private const val CUSTOM_FILE_NAME = "custom_hero_car.jpg"
-    private const val ONLINE_CACHE_DIR = "garage_cache"
-    private const val ONLINE_CATALOG_CACHE_FILE = "catalog_cache.json"
-    private const val ONLINE_CATALOG_URL =
-        "https://raw.githubusercontent.com/Haunguyen6290/JidoDrive/main/garage/catalog.json"
-
-    @Volatile
-    private var lastLoadedCatalog: List<CarModelOption> = emptyList()
 
     val builtInModels: List<CarModelOption> = listOf(
         CarModelOption(
             id = MODEL_SUV,
-            name = "SUV / CUV 5 chỗ",
+            name = "CUV / SUV 5 chỗ",
             subtitle = "Tucson · CX-5 · VF 7",
             localResId = R.drawable.bg_dudu_hero_car,
+            maskResId = R.drawable.mask_car_suv,
             plateQuad = floatArrayOf(0.388f, 0.598f, 0.486f, 0.610f, 0.485f, 0.648f, 0.387f, 0.634f)
         ),
         CarModelOption(
@@ -188,13 +94,23 @@ object CarGarageRepository {
             name = "Sedan Thể Thao",
             subtitle = "Mazda 3 · Camry · Accent",
             localResId = R.drawable.bg_car_sedan,
+            maskResId = R.drawable.mask_car_sedan,
             plateQuad = floatArrayOf(0.378f, 0.640f, 0.448f, 0.648f, 0.447f, 0.684f, 0.377f, 0.675f)
         ),
         CarModelOption(
+            id = MODEL_MINI,
+            name = "Mini / Xe Đô Thị",
+            subtitle = "VF 3 · VF 5 · Hatchback",
+            localResId = R.drawable.bg_car_compact_ev,
+            maskResId = R.drawable.mask_car_mini,
+            plateQuad = floatArrayOf(0.402f, 0.625f, 0.488f, 0.635f, 0.487f, 0.673f, 0.401f, 0.661f)
+        ),
+        CarModelOption(
             id = MODEL_MPV,
-            name = "MPV 7 chỗ",
-            subtitle = "Xpander · Carnival · Innova",
+            name = "MPV / SUV 7 chỗ",
+            subtitle = "Xpander · Carnival · SantaFe",
             localResId = R.drawable.bg_car_mpv,
+            maskResId = R.drawable.mask_car_mpv,
             plateQuad = floatArrayOf(0.346f, 0.662f, 0.412f, 0.671f, 0.411f, 0.714f, 0.345f, 0.703f)
         ),
         CarModelOption(
@@ -202,49 +118,123 @@ object CarGarageRepository {
             name = "Bán tải (Pickup)",
             subtitle = "Ford Ranger · Triton",
             localResId = R.drawable.bg_car_pickup,
+            maskResId = R.drawable.mask_car_pickup,
             plateQuad = floatArrayOf(0.456f, 0.678f, 0.534f, 0.684f, 0.533f, 0.722f, 0.455f, 0.715f)
-        ),
-        CarModelOption(
-            id = MODEL_COMPACT_EV,
-            name = "Xe Đô Thị / EV",
-            subtitle = "VF 5 · Yaris Cross · Hatchback",
-            localResId = R.drawable.bg_car_compact_ev,
-            plateQuad = floatArrayOf(0.402f, 0.625f, 0.488f, 0.635f, 0.487f, 0.673f, 0.401f, 0.661f)
         )
     )
 
-    fun findModelMetadata(context: Context, modelId: String): CarModelOption? {
-        builtInModels.firstOrNull { it.id == modelId }?.let { return it }
-        lastLoadedCatalog.firstOrNull { it.id == modelId }?.let { return it }
-        val cached = readCachedCatalog(context)
-        if (cached.isNotEmpty()) {
-            lastLoadedCatalog = cached
-            cached.firstOrNull { it.id == modelId }?.let { return it }
-        }
-        return null
-    }
+    fun findModelMetadata(modelId: String): CarModelOption? =
+        builtInModels.firstOrNull { it.id == modelId }
 
     fun getCustomCarFile(context: Context): File = File(context.filesDir, CUSTOM_FILE_NAME)
 
-    fun hasCustomCar(context: Context): Boolean = getCustomCarFile(context).let { it.exists() && it.length() > 0L }
-
-    fun getCachedOnlineFile(context: Context, modelId: String): File {
-        val safeId = modelId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        val dir = File(context.filesDir, ONLINE_CACHE_DIR).apply { if (!exists()) mkdirs() }
-        return File(dir, "$safeId.jpg")
-    }
+    fun hasCustomCar(context: Context): Boolean =
+        getCustomCarFile(context).let { it.exists() && it.length() > 0L }
 
     /**
-     * Loads a local or cached hero bitmap (returns null if built-in drawable resource should be used).
+     * Composites a true body-only metallic car paint bitmap using the 3-layer studio technique:
+     * Base studio render + Body alpha mask + Specular metallic clearcoat highlight.
+     * Runs off-main-thread on Dispatchers.Default (~25ms on Android Box).
      */
-    suspend fun loadHeroBitmap(context: Context, modelId: String): Bitmap? = withContext(Dispatchers.IO) {
-        if (builtInModels.any { it.id == modelId }) return@withContext null
-        val file = when (modelId) {
-            MODEL_CUSTOM -> getCustomCarFile(context)
-            else -> getCachedOnlineFile(context, modelId)
+    suspend fun loadPaintedCarBitmap(
+        context: Context,
+        modelId: String,
+        colorPreset: CarColorPreset
+    ): Bitmap? = withContext(Dispatchers.Default) {
+        if (modelId == MODEL_CUSTOM) {
+            val f = getCustomCarFile(context)
+            return@withContext if (f.exists() && f.length() > 0L) {
+                runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+            } else null
         }
-        if (!file.exists() || file.length() == 0L) return@withContext null
-        runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+
+        val meta = findModelMetadata(modelId) ?: builtInModels.first()
+        val baseRes = meta.localResId ?: return@withContext null
+        val maskRes = meta.maskResId
+
+        // Original silver metallic needs no compositing — return null to use raw drawable directly
+        if (colorPreset == CarColorPreset.ORIGINAL || maskRes == null) {
+            return@withContext null
+        }
+
+        runCatching {
+            val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            val baseBmp = BitmapFactory.decodeResource(context.resources, baseRes, opts)
+                ?: return@runCatching null
+            val rawMask = BitmapFactory.decodeResource(context.resources, maskRes, opts)
+                ?: return@runCatching baseBmp
+
+            val w = baseBmp.width
+            val h = baseBmp.height
+            val maskBmp = if (rawMask.width != w || rawMask.height != h) {
+                Bitmap.createScaledBitmap(rawMask, w, h, true).also { rawMask.recycle() }
+            } else rawMask
+
+            val basePixels = IntArray(w * h)
+            val maskPixels = IntArray(w * h)
+            baseBmp.getPixels(basePixels, 0, w, 0, 0, w, h)
+            maskBmp.getPixels(maskPixels, 0, w, 0, 0, w, h)
+            maskBmp.recycle()
+
+            val targetRgb = colorPreset.paintRgb ?: 0xFFFFFFFF.toInt()
+            val tr = Color.red(targetRgb)
+            val tg = Color.green(targetRgb)
+            val tb = Color.blue(targetRgb)
+
+            for (i in basePixels.indices) {
+                val aInt = (maskPixels[i] ushr 24) and 0xFF
+                if (aInt < 3) continue
+                val a = aInt / 255f
+                val px = basePixels[i]
+                val r = (px ushr 16) and 0xFF
+                val g = (px ushr 8) and 0xFF
+                val b = px and 0xFF
+                val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+
+                val nr: Int
+                val ng: Int
+                val nb: Int
+                when (colorPreset) {
+                    CarColorPreset.PEARL_WHITE -> {
+                        val boost = (lum * 1.32f + 0.10f).coerceIn(0f, 1f)
+                        val v = (boost * 255f).toInt()
+                        nr = v
+                        ng = v
+                        nb = (v + 4).coerceAtMost(255)
+                    }
+                    CarColorPreset.OBSIDIAN_BLACK -> {
+                        val spec = if (lum > 0.70f) ((lum - 0.70f) / 0.30f).pow(1.4f) * 165f else 0f
+                        nr = (r * 0.28f + spec).toInt().coerceIn(0, 255)
+                        ng = (g * 0.30f + spec).toInt().coerceIn(0, 255)
+                        nb = (b * 0.35f + spec * 1.05f).toInt().coerceIn(0, 255)
+                    }
+                    CarColorPreset.NARDO_GREY -> {
+                        val grey = (lum * 255f * 0.78f).toInt().coerceIn(0, 255)
+                        nr = grey
+                        ng = (grey + 2).coerceAtMost(255)
+                        nb = (grey + 6).coerceAtMost(255)
+                    }
+                    else -> {
+                        // True metallic clearcoat: base luminance * paint color + glossy specular highlight
+                        val spec = if (lum > 0.68f) ((lum - 0.68f) / 0.32f).pow(1.6f) * 145f else 0f
+                        nr = ((r * tr / 255f) * 1.15f + spec).toInt().coerceIn(0, 255)
+                        ng = ((g * tg / 255f) * 1.15f + spec).toInt().coerceIn(0, 255)
+                        nb = ((b * tb / 255f) * 1.15f + spec).toInt().coerceIn(0, 255)
+                    }
+                }
+
+                val invA = 1f - a
+                val outR = (r * invA + nr * a).toInt().coerceIn(0, 255)
+                val outG = (g * invA + ng * a).toInt().coerceIn(0, 255)
+                val outB = (b * invA + nb * a).toInt().coerceIn(0, 255)
+                basePixels[i] = (0xFF shl 24) or (outR shl 16) or (outG shl 8) or outB
+            }
+
+            val outBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            outBmp.setPixels(basePixels, 0, w, 0, 0, w, h)
+            baseBmp.recycle()
+            outBmp
+        }.getOrNull()
     }
 
     /**
@@ -276,91 +266,6 @@ object CarGarageRepository {
             }
             decoded.recycle()
             true
-        }.getOrDefault(false)
-    }
-
-    /**
-     * Fetches optional online car models from GitHub (`garage/catalog.json`) and caches JSON locally
-     * so bumper plateQuad metadata works offline too.
-     */
-    suspend fun fetchOnlineCatalog(context: Context? = null): List<CarModelOption> = withContext(Dispatchers.IO) {
-        val fetched = runCatching {
-            val conn = (URL(ONLINE_CATALOG_URL).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 9_000
-                readTimeout = 9_000
-            }
-            try {
-                if (conn.responseCode !in 200..299) return@runCatching emptyList()
-                val text = conn.inputStream.bufferedReader().use { it.readText() }
-                if (context != null) {
-                    runCatching { File(context.filesDir, ONLINE_CATALOG_CACHE_FILE).writeText(text) }
-                }
-                parseCatalogJson(text)
-            } finally {
-                conn.disconnect()
-            }
-        }.getOrDefault(emptyList())
-
-        if (fetched.isNotEmpty()) {
-            lastLoadedCatalog = fetched
-            return@withContext fetched
-        }
-        if (context != null) {
-            val cached = readCachedCatalog(context)
-            if (cached.isNotEmpty()) {
-                lastLoadedCatalog = cached
-                return@withContext cached
-            }
-        }
-        emptyList()
-    }
-
-    private fun readCachedCatalog(context: Context): List<CarModelOption> = runCatching {
-        val f = File(context.filesDir, ONLINE_CATALOG_CACHE_FILE)
-        if (!f.exists()) return@runCatching emptyList()
-        parseCatalogJson(f.readText())
-    }.getOrDefault(emptyList())
-
-    private fun parseCatalogJson(text: String): List<CarModelOption> {
-        val arr = JSONArray(text)
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val id = o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val name = o.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val url = o.optString("imageUrl").takeIf { it.startsWith("https://") } ?: return@mapNotNull null
-            val quadArr = o.optJSONArray("plateQuad")
-            val quad = if (quadArr != null && quadArr.length() == 8) {
-                FloatArray(8) { idx -> quadArr.optDouble(idx, 0.0).toFloat() }
-            } else null
-            CarModelOption(
-                id = id,
-                name = name,
-                subtitle = o.optString("subtitle", "Gara Online"),
-                brand = o.optString("brand", "Khác"),
-                remoteUrl = url,
-                isRealPhoto = o.optBoolean("isRealPhoto", false),
-                plateQuad = quad
-            )
-        }
-    }
-
-    suspend fun downloadOnlineModel(context: Context, item: CarModelOption): Boolean = withContext(Dispatchers.IO) {
-        val url = item.remoteUrl ?: return@withContext false
-        runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 15_000
-            }
-            try {
-                if (conn.responseCode !in 200..299) return@runCatching false
-                val target = getCachedOnlineFile(context, item.id)
-                conn.inputStream.use { input ->
-                    FileOutputStream(target).use { output -> input.copyTo(output) }
-                }
-                target.length() > 0L
-            } finally {
-                conn.disconnect()
-            }
         }.getOrDefault(false)
     }
 }

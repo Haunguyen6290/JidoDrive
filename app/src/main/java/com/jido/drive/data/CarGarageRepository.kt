@@ -76,6 +76,7 @@ object CarGarageRepository {
     const val MODEL_CUV = "cuv"
     const val MODEL_SUV = "suv"
     const val MODEL_SEDAN = "sedan"
+    const val MODEL_PICKUP = "pickup"
     const val MODEL_HYPERCAR = "hypercar"
     const val MODEL_CUSTOM = "custom"
     private const val CUSTOM_FILE_NAME = "custom_hero_car.jpg"
@@ -87,7 +88,7 @@ object CarGarageRepository {
             subtitle = "Crossover đô thị",
             localResId = R.drawable.bg_car_cuv,
             maskResId = R.drawable.mask_car_cuv,
-            plateQuad = floatArrayOf(0.395f, 0.608f, 0.528f, 0.616f, 0.527f, 0.662f, 0.394f, 0.654f)
+            plateQuad = floatArrayOf(0.422f, 0.630f, 0.542f, 0.638f, 0.541f, 0.678f, 0.421f, 0.670f)
         ),
         CarModelOption(
             id = MODEL_MINI,
@@ -95,7 +96,7 @@ object CarGarageRepository {
             subtitle = "Hatchback đô thị",
             localResId = R.drawable.bg_car_mini,
             maskResId = R.drawable.mask_car_mini,
-            plateQuad = floatArrayOf(0.402f, 0.630f, 0.548f, 0.636f, 0.547f, 0.684f, 0.401f, 0.678f)
+            plateQuad = floatArrayOf(0.450f, 0.648f, 0.576f, 0.654f, 0.575f, 0.696f, 0.449f, 0.690f)
         ),
         CarModelOption(
             id = MODEL_SUV,
@@ -103,7 +104,7 @@ object CarGarageRepository {
             subtitle = "SUV đa dụng",
             localResId = R.drawable.bg_car_suv,
             maskResId = R.drawable.mask_car_suv,
-            plateQuad = floatArrayOf(0.392f, 0.588f, 0.538f, 0.594f, 0.537f, 0.642f, 0.391f, 0.636f)
+            plateQuad = floatArrayOf(0.432f, 0.614f, 0.562f, 0.620f, 0.561f, 0.662f, 0.431f, 0.656f)
         ),
         CarModelOption(
             id = MODEL_SEDAN,
@@ -111,7 +112,15 @@ object CarGarageRepository {
             subtitle = "Sedan sang trọng",
             localResId = R.drawable.bg_car_sedan,
             maskResId = R.drawable.mask_car_sedan,
-            plateQuad = floatArrayOf(0.382f, 0.625f, 0.515f, 0.633f, 0.514f, 0.678f, 0.381f, 0.670f)
+            plateQuad = floatArrayOf(0.422f, 0.645f, 0.542f, 0.652f, 0.541f, 0.692f, 0.421f, 0.685f)
+        ),
+        CarModelOption(
+            id = MODEL_PICKUP,
+            name = "PICKUP",
+            subtitle = "Bán tải đa địa hình",
+            localResId = R.drawable.bg_car_pickup,
+            maskResId = R.drawable.mask_car_pickup,
+            plateQuad = floatArrayOf(0.436f, 0.568f, 0.568f, 0.575f, 0.567f, 0.618f, 0.435f, 0.611f)
         ),
         CarModelOption(
             id = MODEL_HYPERCAR,
@@ -119,7 +128,7 @@ object CarGarageRepository {
             subtitle = "Siêu xe hiệu suất cao",
             localResId = R.drawable.bg_car_hypercar,
             maskResId = R.drawable.mask_car_hypercar,
-            plateQuad = floatArrayOf(0.415f, 0.694f, 0.538f, 0.700f, 0.537f, 0.742f, 0.414f, 0.736f)
+            plateQuad = floatArrayOf(0.456f, 0.706f, 0.566f, 0.712f, 0.565f, 0.750f, 0.455f, 0.744f)
         )
     )
 

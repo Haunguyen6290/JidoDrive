@@ -497,10 +497,14 @@ class SettingsDialog(
             onlineHolder.removeAllViews()
             if (items.isEmpty()) {
                 onlineHolder.addView(TextView(context).apply {
-                    text = "Chưa tải được kho xe online (kiểm tra kết nối 4G/Wi-Fi). Chạm giữ vào xe 3D để mở nhanh Gara."
+                    text = "Chưa tải được kho xe online (kiểm tra kết nối 4G/Wi-Fi)."
                     textSize = 12f
                     setTextColor(t.textSecondary)
                     setPadding(dp(4), dp(2), dp(4), dp(8))
+                })
+                onlineHolder.addView(makeActionCard("↻ Tải lại kho xe online", primary = false) {
+                    cachedOnlineModels = null
+                    renderActiveSection()
                 })
                 return
             }
@@ -612,18 +616,20 @@ class SettingsDialog(
             onlineHolder.addView(grid)
         }
 
-        val existing = cachedOnlineModels
+        val existing = cachedOnlineModels?.takeIf { it.isNotEmpty() }
         if (existing != null) {
             renderOnlineList(existing)
         } else {
             onlineHolder.addView(TextView(context).apply {
-                text = "Đang kiểm tra kho xe online..."
+                text = "Đang tải kho xe từ GitHub..."
                 textSize = 12f
                 setTextColor(t.textSecondary)
             })
             scope.launch {
-                val list = CarGarageRepository.fetchOnlineCatalog()
-                cachedOnlineModels = list
+                val list = CarGarageRepository.fetchOnlineCatalog(context)
+                if (list.isNotEmpty()) {
+                    cachedOnlineModels = list
+                }
                 if (isShowing && activeSection == Section.GARAGE) {
                     renderOnlineList(list)
                 }

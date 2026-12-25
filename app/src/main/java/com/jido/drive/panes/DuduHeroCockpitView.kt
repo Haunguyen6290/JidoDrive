@@ -4,10 +4,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -39,6 +43,7 @@ class DuduHeroCockpitView(
     private val cockpitLayer: FrameLayout
     private val mapLayer: FrameLayout
     private val ivCarHero: ImageView
+    private val perspectivePlateOverlay: PerspectivePlateOverlay
     private val customPhotoScrim: View
     private val licensePlateView: VnLicensePlateView
     private val arcGauge: ArcSpeedometerView
@@ -67,8 +72,17 @@ class DuduHeroCockpitView(
                 onOpenCarGarage()
                 true
             }
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                perspectivePlateOverlay.invalidate()
+            }
         }
         cockpitLayer.addView(ivCarHero)
+
+        // 3D Perspective Vietnamese License Plate mounted directly onto the car's front bumper!
+        perspectivePlateOverlay = PerspectivePlateOverlay(context, ivCarHero).apply {
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+        cockpitLayer.addView(perspectivePlateOverlay)
 
         // Automatic dark left-side scrim shown ONLY for user custom photos so the speedometer stays crisp
         customPhotoScrim = View(context).apply {
@@ -230,6 +244,7 @@ class DuduHeroCockpitView(
         colorPreset: CarColorPreset,
         fallbackResId: Int = R.drawable.bg_dudu_hero_car,
         isCustomPhoto: Boolean = false,
+        isRealPhoto: Boolean = false,
         flipHorizontal: Boolean = false
     ) {
         activeColorPreset = colorPreset
@@ -238,22 +253,35 @@ class DuduHeroCockpitView(
         } else {
             ivCarHero.setImageResource(fallbackResId)
         }
-        // Only apply paint color matrix to studio renders; keep real customer photos natural + add left scrim
-        ivCarHero.colorFilter = if (isCustomPhoto) null else colorPreset.toColorFilter()
+        // Keep real-world car photos natural & add smooth left scrim so speedometer stays razor-sharp
+        val keepNatural = isCustomPhoto || isRealPhoto
+        ivCarHero.colorFilter = if (keepNatural) null else colorPreset.toColorFilter()
         ivCarHero.scaleX = if (isCustomPhoto && flipHorizontal) -1f else 1f
-        customPhotoScrim.visibility = if (isCustomPhoto && customBitmap != null) View.VISIBLE else View.GONE
+        customPhotoScrim.visibility = if (keepNatural) View.VISIBLE else View.GONE
 
         arcGauge.setAccentColor(resolveGaugeAccent())
         if (lastGpsFixed) {
             tvGpsStatus.setTextColor(resolveGaugeAccent())
         }
+        perspectivePlateOverlay.invalidate()
     }
 
-    fun applyLicensePlate(plateText: String, style: LicensePlateStyle) {
+    fun applyLicensePlate(
+        plateText: String,
+        style: LicensePlateStyle,
+        bumperQuad: FloatArray? = null
+    ) {
         val clean = plateText.trim().uppercase()
         if (clean.isBlank()) {
             licensePlateView.visibility = View.GONE
+            perspectivePlateOverlay.setPlate(null, style, null)
+        } else if (bumperQuad != null && bumperQuad.size == 8) {
+            // Mount directly on the car's 3D front bumper using 4-corner perspective warp!
+            licensePlateView.visibility = View.GONE
+            perspectivePlateOverlay.setPlate(clean, style, bumperQuad)
         } else {
+            // Fallback for custom user photos where bumper position is unknown
+            perspectivePlateOverlay.setPlate(null, style, null)
             licensePlateView.visibility = View.VISIBLE
             licensePlateView.setPlate(clean, style)
         }
@@ -277,6 +305,151 @@ class DuduHeroCockpitView(
     private fun resolveGaugeAccent(): Int = activeColorPreset.accentOverride ?: activeTheme.accentColor
 
     private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+
+    /**
+     * Renders an authentic Vietnamese license plate warped in 3D perspective directly onto
+     * the car's front bumper using Matrix.setPolyToPoly() mapped through ivCarHero.imageMatrix.
+     */
+    private class PerspectivePlateOverlay(
+        context: Context,
+        private val targetImageView: ImageView
+    ) : View(context) {
+
+        private var plateBitmap: Bitmap? = null
+        private var plateQuad: FloatArray? = null
+        private var lastKey: String = ""
+
+        private val polyMatrix = Matrix()
+        private val srcCorners = floatArrayOf(
+            0f, 0f,
+            PLATE_W.toFloat(), 0f,
+            PLATE_W.toFloat(), PLATE_H.toFloat(),
+            0f, PLATE_H.toFloat()
+        )
+        private val dstCorners = FloatArray(8)
+        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x88000000.toInt()
+            style = Paint.Style.FILL
+        }
+        private val shadowPath = Path()
+
+        fun setPlate(text: String?, style: LicensePlateStyle, quad: FloatArray?) {
+            if (text.isNullOrBlank() || quad == null || quad.size != 8) {
+                plateQuad = null
+                plateBitmap?.recycle()
+                plateBitmap = null
+                lastKey = ""
+                visibility = GONE
+                invalidate()
+                return
+            }
+            visibility = VISIBLE
+            plateQuad = quad.copyOf()
+            val key = "$text|${style.id}"
+            if (key != lastKey || plateBitmap == null) {
+                lastKey = key
+                plateBitmap?.recycle()
+                plateBitmap = renderVietnamesePlateBitmap(text, style)
+            }
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val bmp = plateBitmap ?: return
+            val quad = plateQuad ?: return
+            val drawable = targetImageView.drawable ?: return
+            val dw = drawable.intrinsicWidth.toFloat()
+            val dh = drawable.intrinsicHeight.toFloat()
+            if (dw <= 0f || dh <= 0f) return
+
+            for (i in 0 until 4) {
+                dstCorners[i * 2] = quad[i * 2] * dw
+                dstCorners[i * 2 + 1] = quad[i * 2 + 1] * dh
+            }
+            targetImageView.imageMatrix.mapPoints(dstCorners)
+
+            // Subtle realistic bumper shadow right under the license plate
+            val shadowDy = 3f * resources.displayMetrics.density
+            shadowPath.reset()
+            shadowPath.moveTo(dstCorners[0], dstCorners[1] + shadowDy)
+            shadowPath.lineTo(dstCorners[2], dstCorners[3] + shadowDy)
+            shadowPath.lineTo(dstCorners[4], dstCorners[5] + shadowDy)
+            shadowPath.lineTo(dstCorners[6], dstCorners[7] + shadowDy)
+            shadowPath.close()
+            canvas.drawPath(shadowPath, shadowPaint)
+
+            if (polyMatrix.setPolyToPoly(srcCorners, 0, dstCorners, 0, 4)) {
+                canvas.drawBitmap(bmp, polyMatrix, bitmapPaint)
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            super.onDetachedFromWindow()
+            plateBitmap?.recycle()
+            plateBitmap = null
+        }
+
+        private fun renderVietnamesePlateBitmap(text: String, plateStyle: LicensePlateStyle): Bitmap {
+            val bmp = Bitmap.createBitmap(PLATE_W, PLATE_H, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val outer = RectF(2f, 2f, PLATE_W - 2f, PLATE_H - 2f)
+            val inner = RectF(10f, 10f, PLATE_W - 10f, PLATE_H - 10f)
+
+            // Metallic plate base
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plateStyle.bgColor }
+            c.drawRoundRect(outer, 14f, 14f, bgPaint)
+
+            // Subtle top-to-bottom realistic lighting sheen so it doesn't look flat/pasted
+            val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, 0f, PLATE_H.toFloat(),
+                    intArrayOf(0x22FFFFFF, 0x00000000, 0x26000000),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            c.drawRoundRect(outer, 14f, 14f, sheenPaint)
+
+            // Crisp inner Vietnam plate border
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.style = Paint.Style.STROKE
+                strokeWidth = 5f
+                color = plateStyle.borderColor
+            }
+            c.drawRoundRect(inner, 9f, 9f, borderPaint)
+
+            // Left & right mounting bolt dots
+            val boltPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = (plateStyle.borderColor and 0x00FFFFFF) or 0x99000000.toInt()
+            }
+            c.drawCircle(28f, PLATE_H / 2f, 5f, boltPaint)
+            c.drawCircle(PLATE_W - 28f, PLATE_H / 2f, 5f, boltPaint)
+
+            // Auto-fit bold Vietnamese license plate characters
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = plateStyle.textColor
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+                letterSpacing = 0.06f
+                textSize = 68f
+            }
+            val maxTextW = PLATE_W - 84f
+            while (textPaint.measureText(text) > maxTextW && textPaint.textSize > 32f) {
+                textPaint.textSize -= 2f
+            }
+            val fm = textPaint.fontMetrics
+            val textY = (PLATE_H / 2f) - ((fm.ascent + fm.descent) / 2f)
+            c.drawText(text, PLATE_W / 2f, textY, textPaint)
+            return bmp
+        }
+
+        companion object {
+            private const val PLATE_W = 480
+            private const val PLATE_H = 116
+        }
+    }
 
     /**
      * Authentic Vietnamese long-format automotive license plate badge

@@ -23,7 +23,10 @@ data class CarModelOption(
     val brand: String = "Mặc định",
     @DrawableRes val localResId: Int? = null,
     val remoteUrl: String? = null,
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val isRealPhoto: Boolean = false,
+    /** 8 normalized floats [tlX, tlY, trX, trY, brX, brY, blX, blY] for 3D bumper license plate */
+    val plateQuad: FloatArray? = null
 )
 
 enum class LicensePlateStyle(
@@ -165,41 +168,61 @@ object CarGarageRepository {
     const val MODEL_CUSTOM = "custom"
     private const val CUSTOM_FILE_NAME = "custom_hero_car.jpg"
     private const val ONLINE_CACHE_DIR = "garage_cache"
+    private const val ONLINE_CATALOG_CACHE_FILE = "catalog_cache.json"
     private const val ONLINE_CATALOG_URL =
         "https://raw.githubusercontent.com/Haunguyen6290/JidoDrive/main/garage/catalog.json"
+
+    @Volatile
+    private var lastLoadedCatalog: List<CarModelOption> = emptyList()
 
     val builtInModels: List<CarModelOption> = listOf(
         CarModelOption(
             id = MODEL_SUV,
             name = "SUV / CUV 5 chỗ",
             subtitle = "Tucson · CX-5 · VF 7",
-            localResId = R.drawable.bg_dudu_hero_car
+            localResId = R.drawable.bg_dudu_hero_car,
+            plateQuad = floatArrayOf(0.388f, 0.598f, 0.486f, 0.610f, 0.485f, 0.648f, 0.387f, 0.634f)
         ),
         CarModelOption(
             id = MODEL_SEDAN,
             name = "Sedan Thể Thao",
             subtitle = "Mazda 3 · Camry · Accent",
-            localResId = R.drawable.bg_car_sedan
+            localResId = R.drawable.bg_car_sedan,
+            plateQuad = floatArrayOf(0.378f, 0.640f, 0.448f, 0.648f, 0.447f, 0.684f, 0.377f, 0.675f)
         ),
         CarModelOption(
             id = MODEL_MPV,
             name = "MPV 7 chỗ",
             subtitle = "Xpander · Carnival · Innova",
-            localResId = R.drawable.bg_car_mpv
+            localResId = R.drawable.bg_car_mpv,
+            plateQuad = floatArrayOf(0.346f, 0.662f, 0.412f, 0.671f, 0.411f, 0.714f, 0.345f, 0.703f)
         ),
         CarModelOption(
             id = MODEL_PICKUP,
             name = "Bán tải (Pickup)",
             subtitle = "Ford Ranger · Triton",
-            localResId = R.drawable.bg_car_pickup
+            localResId = R.drawable.bg_car_pickup,
+            plateQuad = floatArrayOf(0.456f, 0.678f, 0.534f, 0.684f, 0.533f, 0.722f, 0.455f, 0.715f)
         ),
         CarModelOption(
             id = MODEL_COMPACT_EV,
             name = "Xe Đô Thị / EV",
             subtitle = "VF 5 · Yaris Cross · Hatchback",
-            localResId = R.drawable.bg_car_compact_ev
+            localResId = R.drawable.bg_car_compact_ev,
+            plateQuad = floatArrayOf(0.402f, 0.625f, 0.488f, 0.635f, 0.487f, 0.673f, 0.401f, 0.661f)
         )
     )
+
+    fun findModelMetadata(context: Context, modelId: String): CarModelOption? {
+        builtInModels.firstOrNull { it.id == modelId }?.let { return it }
+        lastLoadedCatalog.firstOrNull { it.id == modelId }?.let { return it }
+        val cached = readCachedCatalog(context)
+        if (cached.isNotEmpty()) {
+            lastLoadedCatalog = cached
+            cached.firstOrNull { it.id == modelId }?.let { return it }
+        }
+        return null
+    }
 
     fun getCustomCarFile(context: Context): File = File(context.filesDir, CUSTOM_FILE_NAME)
 
@@ -257,36 +280,68 @@ object CarGarageRepository {
     }
 
     /**
-     * Fetches optional online car models from GitHub (`garage/catalog.json`).
-     * Safe no-op returning empty list when offline or catalog is not yet published.
+     * Fetches optional online car models from GitHub (`garage/catalog.json`) and caches JSON locally
+     * so bumper plateQuad metadata works offline too.
      */
-    suspend fun fetchOnlineCatalog(): List<CarModelOption> = withContext(Dispatchers.IO) {
-        runCatching {
+    suspend fun fetchOnlineCatalog(context: Context? = null): List<CarModelOption> = withContext(Dispatchers.IO) {
+        val fetched = runCatching {
             val conn = (URL(ONLINE_CATALOG_URL).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 7_000
-                readTimeout = 7_000
+                connectTimeout = 9_000
+                readTimeout = 9_000
             }
             try {
                 if (conn.responseCode !in 200..299) return@runCatching emptyList()
                 val text = conn.inputStream.bufferedReader().use { it.readText() }
-                val arr = JSONArray(text)
-                (0 until arr.length()).mapNotNull { i ->
-                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                    val id = o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                    val name = o.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                    val url = o.optString("imageUrl").takeIf { it.startsWith("https://") } ?: return@mapNotNull null
-                    CarModelOption(
-                        id = id,
-                        name = name,
-                        subtitle = o.optString("subtitle", "Gara Online"),
-                        brand = o.optString("brand", "Khác"),
-                        remoteUrl = url
-                    )
+                if (context != null) {
+                    runCatching { File(context.filesDir, ONLINE_CATALOG_CACHE_FILE).writeText(text) }
                 }
+                parseCatalogJson(text)
             } finally {
                 conn.disconnect()
             }
         }.getOrDefault(emptyList())
+
+        if (fetched.isNotEmpty()) {
+            lastLoadedCatalog = fetched
+            return@withContext fetched
+        }
+        if (context != null) {
+            val cached = readCachedCatalog(context)
+            if (cached.isNotEmpty()) {
+                lastLoadedCatalog = cached
+                return@withContext cached
+            }
+        }
+        emptyList()
+    }
+
+    private fun readCachedCatalog(context: Context): List<CarModelOption> = runCatching {
+        val f = File(context.filesDir, ONLINE_CATALOG_CACHE_FILE)
+        if (!f.exists()) return@runCatching emptyList()
+        parseCatalogJson(f.readText())
+    }.getOrDefault(emptyList())
+
+    private fun parseCatalogJson(text: String): List<CarModelOption> {
+        val arr = JSONArray(text)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = o.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val url = o.optString("imageUrl").takeIf { it.startsWith("https://") } ?: return@mapNotNull null
+            val quadArr = o.optJSONArray("plateQuad")
+            val quad = if (quadArr != null && quadArr.length() == 8) {
+                FloatArray(8) { idx -> quadArr.optDouble(idx, 0.0).toFloat() }
+            } else null
+            CarModelOption(
+                id = id,
+                name = name,
+                subtitle = o.optString("subtitle", "Gara Online"),
+                brand = o.optString("brand", "Khác"),
+                remoteUrl = url,
+                isRealPhoto = o.optBoolean("isRealPhoto", false),
+                plateQuad = quad
+            )
+        }
     }
 
     suspend fun downloadOnlineModel(context: Context, item: CarModelOption): Boolean = withContext(Dispatchers.IO) {

@@ -266,7 +266,7 @@ class LauncherActivity : AppCompatActivity() {
         val isCustom = modelId == CarGarageRepository.MODEL_CUSTOM
         val flipH = prefs.carCustomFlipH
         val meta = CarGarageRepository.findModelMetadata(modelId)
-        val fallbackRes = meta?.localResId ?: R.drawable.bg_car_cuv
+        val fallbackRes = meta?.localResId ?: R.drawable.bg_dudu_hero_car
         val plateText = prefs.licensePlateText
         val plateStyle = LicensePlateStyle.fromId(prefs.licensePlateStyle)
 

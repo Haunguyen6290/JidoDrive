@@ -65,7 +65,7 @@ class DuduHeroCockpitView(
         }
 
         ivCarHero = ImageView(context).apply {
-            setImageResource(R.drawable.bg_dudu_hero_car)
+            setImageResource(R.drawable.bg_car_cuv)
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
             setOnLongClickListener {
@@ -237,7 +237,7 @@ class DuduHeroCockpitView(
     fun applyCarAppearance(
         renderedBitmap: Bitmap?,
         colorPreset: CarColorPreset,
-        fallbackResId: Int = R.drawable.bg_dudu_hero_car,
+        fallbackResId: Int = R.drawable.bg_car_cuv,
         isCustomPhoto: Boolean = false,
         flipHorizontal: Boolean = false
     ) {

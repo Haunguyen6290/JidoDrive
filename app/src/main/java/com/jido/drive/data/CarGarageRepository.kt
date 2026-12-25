@@ -72,54 +72,63 @@ enum class CarColorPreset(
  */
 object CarGarageRepository {
 
+    const val MODEL_CUV = "cuv"
+    const val MODEL_MINI = "mini"
     const val MODEL_SUV = "suv"
     const val MODEL_SEDAN = "sedan"
-    const val MODEL_MINI = "compact_ev"
-    const val MODEL_MPV = "mpv"
     const val MODEL_PICKUP = "pickup"
+    const val MODEL_HYPERCAR = "hypercar"
     const val MODEL_CUSTOM = "custom"
     private const val CUSTOM_FILE_NAME = "custom_hero_car.jpg"
 
     val builtInModels: List<CarModelOption> = listOf(
         CarModelOption(
-            id = MODEL_SUV,
-            name = "CUV / SUV 5 chỗ",
-            subtitle = "Tucson · CX-5 · VF 7",
-            localResId = R.drawable.bg_dudu_hero_car,
-            maskResId = R.drawable.mask_car_suv,
-            plateQuad = floatArrayOf(0.388f, 0.598f, 0.486f, 0.610f, 0.485f, 0.648f, 0.387f, 0.634f)
-        ),
-        CarModelOption(
-            id = MODEL_SEDAN,
-            name = "Sedan Thể Thao",
-            subtitle = "Mazda 3 · Camry · Accent",
-            localResId = R.drawable.bg_car_sedan,
-            maskResId = R.drawable.mask_car_sedan,
-            plateQuad = floatArrayOf(0.378f, 0.640f, 0.448f, 0.648f, 0.447f, 0.684f, 0.377f, 0.675f)
+            id = MODEL_CUV,
+            name = "CUV",
+            subtitle = "Crossover đô thị",
+            localResId = R.drawable.bg_car_cuv,
+            maskResId = R.drawable.mask_car_cuv,
+            plateQuad = floatArrayOf(0.405f, 0.608f, 0.552f, 0.616f, 0.551f, 0.662f, 0.404f, 0.654f)
         ),
         CarModelOption(
             id = MODEL_MINI,
-            name = "Mini / Xe Đô Thị",
-            subtitle = "VF 3 · VF 5 · Hatchback",
-            localResId = R.drawable.bg_car_compact_ev,
+            name = "MINI",
+            subtitle = "Hatchback đô thị",
+            localResId = R.drawable.bg_car_mini,
             maskResId = R.drawable.mask_car_mini,
-            plateQuad = floatArrayOf(0.402f, 0.625f, 0.488f, 0.635f, 0.487f, 0.673f, 0.401f, 0.661f)
+            plateQuad = floatArrayOf(0.436f, 0.630f, 0.576f, 0.637f, 0.575f, 0.682f, 0.435f, 0.675f)
         ),
         CarModelOption(
-            id = MODEL_MPV,
-            name = "MPV / SUV 7 chỗ",
-            subtitle = "Xpander · Carnival · SantaFe",
-            localResId = R.drawable.bg_car_mpv,
-            maskResId = R.drawable.mask_car_mpv,
-            plateQuad = floatArrayOf(0.346f, 0.662f, 0.412f, 0.671f, 0.411f, 0.714f, 0.345f, 0.703f)
+            id = MODEL_SUV,
+            name = "SUV",
+            subtitle = "SUV đa dụng",
+            localResId = R.drawable.bg_car_suv,
+            maskResId = R.drawable.mask_car_suv,
+            plateQuad = floatArrayOf(0.398f, 0.558f, 0.556f, 0.565f, 0.555f, 0.614f, 0.397f, 0.607f)
+        ),
+        CarModelOption(
+            id = MODEL_SEDAN,
+            name = "SEDAN",
+            subtitle = "Sedan sang trọng",
+            localResId = R.drawable.bg_car_sedan,
+            maskResId = R.drawable.mask_car_sedan,
+            plateQuad = floatArrayOf(0.395f, 0.632f, 0.545f, 0.640f, 0.544f, 0.685f, 0.394f, 0.677f)
         ),
         CarModelOption(
             id = MODEL_PICKUP,
-            name = "Bán tải (Pickup)",
-            subtitle = "Ford Ranger · Triton",
+            name = "PICKUP",
+            subtitle = "Bán tải đa địa hình",
             localResId = R.drawable.bg_car_pickup,
             maskResId = R.drawable.mask_car_pickup,
-            plateQuad = floatArrayOf(0.456f, 0.678f, 0.534f, 0.684f, 0.533f, 0.722f, 0.455f, 0.715f)
+            plateQuad = floatArrayOf(0.398f, 0.546f, 0.556f, 0.553f, 0.555f, 0.600f, 0.397f, 0.593f)
+        ),
+        CarModelOption(
+            id = MODEL_HYPERCAR,
+            name = "HYPERCAR",
+            subtitle = "Siêu xe hiệu suất cao",
+            localResId = R.drawable.bg_car_hypercar,
+            maskResId = R.drawable.mask_car_hypercar,
+            plateQuad = floatArrayOf(0.440f, 0.706f, 0.562f, 0.712f, 0.561f, 0.752f, 0.439f, 0.746f)
         )
     )
 
@@ -215,11 +224,12 @@ object CarGarageRepository {
                         nb = (grey + 6).coerceAtMost(255)
                     }
                     else -> {
-                        // True metallic clearcoat: base luminance * paint color + glossy specular highlight
-                        val spec = if (lum > 0.68f) ((lum - 0.68f) / 0.32f).pow(1.6f) * 145f else 0f
-                        nr = ((r * tr / 255f) * 1.15f + spec).toInt().coerceIn(0, 255)
-                        ng = ((g * tg / 255f) * 1.15f + spec).toInt().coerceIn(0, 255)
-                        nb = ((b * tb / 255f) * 1.15f + spec).toInt().coerceIn(0, 255)
+                        // Upgraded Metallic Clearcoat: preserves rich paint chroma even on bright hood highlights!
+                        val baseLum = (lum * 1.18f).coerceIn(0f, 1.15f)
+                        val spec = if (lum > 0.74f) ((lum - 0.74f) / 0.26f).pow(1.8f) * 95f else 0f
+                        nr = (tr * baseLum + spec).toInt().coerceIn(0, 255)
+                        ng = (tg * baseLum + spec).toInt().coerceIn(0, 255)
+                        nb = (tb * baseLum + spec).toInt().coerceIn(0, 255)
                     }
                 }
 

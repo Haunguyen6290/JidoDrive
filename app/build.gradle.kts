@@ -37,8 +37,8 @@ android {
         applicationId = "com.jido.drive"
         minSdk = 31
         targetSdk = 34
-        versionCode = 342
-        versionName = "3.4.2"
+        versionCode = 350
+        versionName = "3.5.0"
         buildConfigField("String", "SUPABASE_URL", "\"${cfg("supabase.url", "SUPABASE_URL", "https://kibxnlhgdprkevqnbtfy.supabase.co")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${cfg("supabase.key", "SUPABASE_KEY")}\"")
     }

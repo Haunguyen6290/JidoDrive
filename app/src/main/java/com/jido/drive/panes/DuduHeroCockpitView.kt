@@ -38,6 +38,7 @@ class DuduHeroCockpitView(
     private val cockpitLayer: FrameLayout
     private val mapLayer: FrameLayout
     private val ivCarHero: ImageView
+    private val customPhotoScrim: View
     private val arcGauge: ArcSpeedometerView
     private val tvGpsStatus: TextView
     private val btnToggleMap: LinearLayout
@@ -66,6 +67,17 @@ class DuduHeroCockpitView(
             }
         }
         cockpitLayer.addView(ivCarHero)
+
+        // Automatic dark left-side scrim shown ONLY for user custom photos so the speedometer stays crisp
+        customPhotoScrim = View(context).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xCC070B14.toInt(), 0x77070B14.toInt(), 0x00070B14)
+            )
+            visibility = View.GONE
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+        cockpitLayer.addView(customPhotoScrim)
 
         // Left-side glowing Arc Speedometer + GPS badge
         val leftOverlay = LinearLayout(context).apply {
@@ -203,7 +215,9 @@ class DuduHeroCockpitView(
     fun applyCarAppearance(
         customBitmap: Bitmap?,
         colorPreset: CarColorPreset,
-        fallbackResId: Int = R.drawable.bg_dudu_hero_car
+        fallbackResId: Int = R.drawable.bg_dudu_hero_car,
+        isCustomPhoto: Boolean = false,
+        flipHorizontal: Boolean = false
     ) {
         activeColorPreset = colorPreset
         if (customBitmap != null) {
@@ -211,7 +225,11 @@ class DuduHeroCockpitView(
         } else {
             ivCarHero.setImageResource(fallbackResId)
         }
-        ivCarHero.colorFilter = colorPreset.toColorFilter()
+        // Only apply paint color matrix to studio renders; keep real customer photos natural + add left scrim
+        ivCarHero.colorFilter = if (isCustomPhoto) null else colorPreset.toColorFilter()
+        ivCarHero.scaleX = if (isCustomPhoto && flipHorizontal) -1f else 1f
+        customPhotoScrim.visibility = if (isCustomPhoto && customBitmap != null) View.VISIBLE else View.GONE
+
         arcGauge.setAccentColor(resolveGaugeAccent())
         if (lastGpsFixed) {
             tvGpsStatus.setTextColor(resolveGaugeAccent())

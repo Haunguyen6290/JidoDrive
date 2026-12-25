@@ -262,15 +262,23 @@ class LauncherActivity : AppCompatActivity() {
     private fun refreshCarGarageAppearance() {
         val modelId = prefs.carModelId
         val colorPreset = CarColorPreset.fromId(prefs.carColorPresetId)
+        val isCustom = modelId == CarGarageRepository.MODEL_CUSTOM
+        val flipH = prefs.carCustomFlipH
         val builtInRes = CarGarageRepository.builtInModels.firstOrNull { it.id == modelId }?.localResId
         if (builtInRes != null) {
-            heroCockpitView.applyCarAppearance(null, colorPreset, builtInRes)
+            heroCockpitView.applyCarAppearance(null, colorPreset, builtInRes, isCustomPhoto = false, flipHorizontal = false)
             return
         }
         lifecycleScope.launch {
             val bmp = CarGarageRepository.loadHeroBitmap(this@LauncherActivity, modelId)
             if (!isFinishing && !isDestroyed && ::heroCockpitView.isInitialized) {
-                heroCockpitView.applyCarAppearance(bmp, colorPreset, R.drawable.bg_dudu_hero_car)
+                heroCockpitView.applyCarAppearance(
+                    customBitmap = bmp,
+                    colorPreset = colorPreset,
+                    fallbackResId = R.drawable.bg_dudu_hero_car,
+                    isCustomPhoto = isCustom,
+                    flipHorizontal = flipH
+                )
             }
         }
     }

@@ -299,6 +299,26 @@ class SettingsDialog(
             onPickCustomCarPhoto()
         })
 
+        if (selectedModel == CarGarageRepository.MODEL_CUSTOM && CarGarageRepository.hasCustomCar(context)) {
+            contentContainer.addView(
+                makeSwitchCard(
+                    "Lật ngang ảnh xe (Mirror)",
+                    "Dùng khi xe trong ảnh đang quay đầu sang phải · Ảnh riêng tự động làm tối mép trái để rõ tốc độ",
+                    prefs.carCustomFlipH
+                ) { checked ->
+                    prefs.carCustomFlipH = checked
+                    onLayoutPreviewChanged()
+                }
+            )
+        } else {
+            contentContainer.addView(TextView(context).apply {
+                text = "Mẹo: Nếu dùng ảnh tự chụp, nên chọn ảnh ngang (16:9). App sẽ tự làm tối nhẹ góc trái để đồng hồ tốc độ luôn rõ nét."
+                textSize = 11.5f
+                setTextColor(t.textSecondary)
+                setPadding(dp(4), 0, dp(4), dp(8))
+            })
+        }
+
         contentContainer.addView(makeSectionHeading("CHỌN MÀU SƠN & ÁNH SÁNG ĐỒNG HỒ (8 MÀU)"))
         val colorGrid = GridLayout(context).apply {
             columnCount = 4

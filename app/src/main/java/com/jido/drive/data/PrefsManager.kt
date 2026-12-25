@@ -98,6 +98,11 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_CAR_COLOR_PRESET, CarColorPreset.ORIGINAL.id) ?: CarColorPreset.ORIGINAL.id
         set(value) = prefs.edit().putString(KEY_CAR_COLOR_PRESET, value).apply()
 
+    /** Lật ngang ảnh xe tùy chỉnh nếu xe trong ảnh quay sang phải */
+    var carCustomFlipH: Boolean
+        get() = prefs.getBoolean(KEY_CAR_CUSTOM_FLIP_H, false)
+        set(value) = prefs.edit().putBoolean(KEY_CAR_CUSTOM_FLIP_H, value).apply()
+
     fun getPinnedApps(): List<String> {
         val raw = prefs.getString(KEY_PINNED_APPS, null) ?: return emptyList()
         return try {
@@ -265,5 +270,6 @@ class PrefsManager(context: Context) {
         private const val KEY_GPS_SPEED_OFFSET = "jido_gps_speed_offset"
         private const val KEY_CAR_MODEL_ID = "jido_car_model_id"
         private const val KEY_CAR_COLOR_PRESET = "jido_car_color_preset"
+        private const val KEY_CAR_CUSTOM_FLIP_H = "jido_car_custom_flip_h"
     }
 }

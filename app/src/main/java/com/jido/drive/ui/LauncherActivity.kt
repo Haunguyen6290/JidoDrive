@@ -36,6 +36,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.jido.drive.R
 import com.jido.drive.data.AppRepository
+import com.jido.drive.data.CarColorPreset
+import com.jido.drive.data.CarGarageRepository
 import com.jido.drive.data.PrefsManager
 import com.jido.drive.databinding.ActivityLauncherBinding
 import com.jido.drive.engine.SplitWindowEngine
@@ -78,8 +80,11 @@ class LauncherActivity : AppCompatActivity() {
 
     private var dockVoiceOrbIcon: ImageView? = null
     private var lastAppliedTheme: JidoThemePreset? = null
+    private var lastDockSignature: String = ""
+    private var lastGpsFixed: Boolean = false
     private var otaCheckInFlight = false
     private var activeUpdateDialog: UpdateDialog? = null
+    private var activeSettingsDialog: SettingsDialog? = null
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -92,7 +97,26 @@ class LauncherActivity : AppCompatActivity() {
     ) { granted ->
         if (granted.values.any { it }) {
             mapPaneView.startLocationUpdates()
+            heroCockpitView.refreshGpsPermissionUi()
             weatherCardView.fetchWeather()
+            updateStatusBar()
+        }
+    }
+
+    private val pickCarPhotoLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            val saved = CarGarageRepository.saveCustomCarFromUri(this@LauncherActivity, uri)
+            if (saved) {
+                prefs.carModelId = CarGarageRepository.MODEL_CUSTOM
+                refreshCarGarageAppearance()
+                activeSettingsDialog?.refreshGarageSection()
+                Toast.makeText(this@LauncherActivity, "Đã áp dụng ảnh xe của bạn!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this@LauncherActivity, "Không đọc được ảnh đã chọn", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -114,6 +138,7 @@ class LauncherActivity : AppCompatActivity() {
         override fun run() {
             updateStatusBar()
             mediaCardView.refreshState()
+            weatherCardView.fetchWeatherIfNeeded()
             if (prefs.autoDayNight) {
                 applyActiveTheme()
             }
@@ -138,6 +163,7 @@ class LauncherActivity : AppCompatActivity() {
         setupBackButtonHandler()
 
         applyActiveTheme(force = true)
+        refreshCarGarageAppearance()
         updateStatusBar()
 
         lifecycleScope.launch {
@@ -150,28 +176,34 @@ class LauncherActivity : AppCompatActivity() {
                     }
                 }
             }
-            rebuildFloatingDock()
+            rebuildFloatingDock(force = true)
         }
     }
 
     private fun initDashboardCards() {
+        val requestLoc: () -> Unit = {
+            requestLocationPerm.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+
         mapPaneView = MapPaneView(
             context = this,
-            onRequestLocationPermission = {
-                requestLocationPerm.launch(
-                    arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                    )
-                )
-            },
+            onRequestLocationPermission = requestLoc,
             onOpenExternalNav = { openPreferredNavApp() },
-            onFirstLocationFix = { weatherCardView.fetchWeather() },
+            onFirstLocationFix = {
+                if (::weatherCardView.isInitialized) weatherCardView.fetchWeather()
+            },
             getSpeedOffsetKmh = { prefs.gpsSpeedOffsetKmh },
             onSpeedUpdated = { kmh, fixed ->
+                lastGpsFixed = fixed
                 runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
+                    if (!isFinishing && !isDestroyed && ::heroCockpitView.isInitialized) {
                         heroCockpitView.updateSpeed(kmh, fixed)
+                        updateGpsStatusIcon()
                     }
                 }
             }
@@ -180,7 +212,9 @@ class LauncherActivity : AppCompatActivity() {
         heroCockpitView = DuduHeroCockpitView(
             context = this,
             mapPaneView = mapPaneView,
-            onOpenExternalNav = { openPreferredNavApp() }
+            onOpenExternalNav = { openPreferredNavApp() },
+            onRequestLocationPermission = requestLoc,
+            onOpenCarGarage = { openSettingsDialog(openGarageTab = true) }
         )
         binding.heroCardContainer.addView(
             heroCockpitView,
@@ -205,11 +239,12 @@ class LauncherActivity : AppCompatActivity() {
 
         mediaCardView = DuduMediaCardView(
             context = this,
-            onOpenMediaApp = {
-                val mediaPkg = listOf("com.mvtube.car", "com.google.android.youtube", "com.spotify.music", "com.zing.mp3")
-                    .firstOrNull { appRepo.getAppItem(it) != null }
-                if (mediaPkg != null) {
-                    openAppFullscreen(mediaPkg)
+            onOpenMediaApp = { activePkg ->
+                val targetPkg = activePkg?.takeIf { appRepo.getAppItem(it) != null }
+                    ?: listOf("com.mvtube.car", "com.google.android.youtube", "com.spotify.music", "com.zing.mp3")
+                        .firstOrNull { appRepo.getAppItem(it) != null }
+                if (targetPkg != null) {
+                    openAppFullscreen(targetPkg)
                 } else {
                     openAllAppsDrawer()
                 }
@@ -222,6 +257,22 @@ class LauncherActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+    }
+
+    private fun refreshCarGarageAppearance() {
+        val modelId = prefs.carModelId
+        val colorPreset = CarColorPreset.fromId(prefs.carColorPresetId)
+        val builtInRes = CarGarageRepository.builtInModels.firstOrNull { it.id == modelId }?.localResId
+        if (builtInRes != null) {
+            heroCockpitView.applyCarAppearance(null, colorPreset, builtInRes)
+            return
+        }
+        lifecycleScope.launch {
+            val bmp = CarGarageRepository.loadHeroBitmap(this@LauncherActivity, modelId)
+            if (!isFinishing && !isDestroyed && ::heroCockpitView.isInitialized) {
+                heroCockpitView.applyCarAppearance(bmp, colorPreset, R.drawable.bg_dudu_hero_car)
+            }
+        }
     }
 
     private fun initStatusBarActions() {
@@ -270,11 +321,13 @@ class LauncherActivity : AppCompatActivity() {
         enableImmersiveMode()
         FloatingChromeService.hide(this)
         mapPaneView.onResumeView()
+        heroCockpitView.refreshGpsPermissionUi()
         mediaCardView.refreshState()
         weatherCardView.refreshCalendar()
+        weatherCardView.fetchWeatherIfNeeded()
         handler.removeCallbacks(clockTicker)
         handler.post(clockTicker)
-        rebuildFloatingDock()
+        rebuildFloatingDock(force = false)
         checkOtaUpdateIfStale()
     }
 
@@ -287,6 +340,8 @@ class LauncherActivity : AppCompatActivity() {
     override fun onDestroy() {
         activeUpdateDialog?.dismiss()
         activeUpdateDialog = null
+        activeSettingsDialog?.dismiss()
+        activeSettingsDialog = null
         VoiceOverlayManager.onOrbStateChanged = null
         mapPaneView.onDestroyView()
         weatherCardView.onDestroyView()
@@ -302,7 +357,7 @@ class LauncherActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         enableImmersiveMode()
-        rebuildFloatingDock()
+        rebuildFloatingDock(force = true)
     }
 
     private fun enableImmersiveMode() {
@@ -363,28 +418,35 @@ class LauncherActivity : AppCompatActivity() {
         // Bottom floating DUDU Dock pill
         binding.dockContainer.background = GradientDrawable().apply {
             cornerRadius = dp(24).toFloat()
-            setColor(if (theme.isLight) theme.dockBg else 0xF00E1524.toInt())
+            val dockBg = if (theme.isLight) theme.dockBg else ((theme.dockBg and 0x00FFFFFF) or 0xF2000000.toInt())
+            setColor(dockBg)
             setStroke(dp(1), theme.borderColor)
         }
 
         heroCockpitView.applyTheme(theme)
         weatherCardView.applyTheme(theme)
         mediaCardView.applyTheme(theme)
-        rebuildFloatingDock()
+        rebuildFloatingDock(force = true)
     }
 
     /**
      * Builds the centered DUDU OS 7 Floating Dock Pill:
      * [Ứng dụng] · [4 Pinned Apps (Vietmap, Maps, MVtube, YouTube...)] · [Cài đặt] · [JidoTalk]
      */
-    private fun rebuildFloatingDock() {
+    private fun rebuildFloatingDock(force: Boolean = false) {
+        val theme = resolveActiveTheme()
+        val rawPinned = prefs.getPinnedApps()
+        val sig = "${theme.id}|${rawPinned.joinToString(",")}|${resources.displayMetrics.heightPixels}"
+        if (!force && sig == lastDockSignature) return
+        lastDockSignature = sig
+
         val container = binding.dockContainer
         container.removeAllViews()
-        val theme = resolveActiveTheme()
 
         val isCompactH = resources.displayMetrics.heightPixels / resources.displayMetrics.density < 500f
-        val iconSize = if (isCompactH) dp(42) else dp(50)
+        val iconSize = if (isCompactH) dp(44) else dp(50)
         val itemSpacing = if (isCompactH) dp(10) else dp(16)
+        val tileBg = if (theme.isLight) theme.cardBg else ((theme.cardBg and 0x00FFFFFF) or 0xE6000000.toInt())
 
         // 1. All Apps tile
         container.addView(
@@ -393,45 +455,43 @@ class LauncherActivity : AppCompatActivity() {
                 iconSize = iconSize,
                 spacingEnd = itemSpacing,
                 theme = theme,
-                bgColor = if (theme.isLight) theme.cardBg else 0xFF1A2233.toInt(),
+                bgColor = tileBg,
                 iconRes = R.drawable.ic_apps_circle,
                 iconTint = theme.textPrimary,
                 onClick = { openAllAppsDrawer() }
             )
         )
 
-        // 2. Up to 4 Pinned Apps (hi-res XXXHIGH icons!)
-        val rawPinned = prefs.getPinnedApps()
-        val validPinned = rawPinned.filter { appRepo.getAppItem(it) != null }.take(4)
-        validPinned.forEach { pkg ->
-            val app = appRepo.getAppItem(pkg) ?: return@forEach
+        // 2. Up to 4 Pinned Apps (single lookup per package, hi-res XXXHIGH icons!)
+        val validPinned = rawPinned.mapNotNull { appRepo.getAppItem(it) }.take(PrefsManager.MAX_PINNED_APPS)
+        validPinned.forEach { app ->
             container.addView(
                 makeDockAppTile(
                     app = app,
                     iconSize = iconSize,
                     spacingEnd = itemSpacing,
                     theme = theme,
-                    onClick = { openAppFullscreen(pkg) },
-                    onLongClick = { anchor -> showPinnedAppMenu(anchor, pkg) }
+                    onClick = { openAppFullscreen(app.packageName) },
+                    onLongClick = { anchor -> showPinnedAppMenu(anchor, app.packageName) }
                 )
             )
         }
 
         // If fewer than 4 pinned apps, show "+" button to pin more
-        if (validPinned.size < 4) {
+        if (validPinned.size < PrefsManager.MAX_PINNED_APPS) {
             container.addView(
                 makeDockIconTile(
                     label = "Thêm app",
                     iconSize = iconSize,
                     spacingEnd = itemSpacing,
                     theme = theme,
-                    bgColor = if (theme.isLight) theme.cardBg else 0xFF1A2233.toInt(),
+                    bgColor = tileBg,
                     iconRes = R.drawable.ic_plus,
                     iconTint = theme.accentColor,
                     onClick = {
                         openAppPicker("Ghim ứng dụng lên Dock") { item ->
                             prefs.addPinnedApp(item.packageName)
-                            rebuildFloatingDock()
+                            rebuildFloatingDock(force = true)
                         }
                     }
                 )
@@ -445,7 +505,7 @@ class LauncherActivity : AppCompatActivity() {
                 iconSize = iconSize,
                 spacingEnd = itemSpacing,
                 theme = theme,
-                bgColor = if (theme.isLight) theme.cardBg else 0xFF1A2233.toInt(),
+                bgColor = tileBg,
                 iconRes = R.drawable.ic_settings,
                 iconTint = theme.textPrimary,
                 onClick = { openSettingsDialog() }
@@ -605,16 +665,26 @@ class LauncherActivity : AppCompatActivity() {
         popup.show()
     }
 
-    private fun openSettingsDialog() {
-        SettingsDialog(
+    private fun openSettingsDialog(openGarageTab: Boolean = false) {
+        activeSettingsDialog?.dismiss()
+        activeSettingsDialog = SettingsDialog(
             context = this,
             prefs = prefs,
+            initialOpenGarage = openGarageTab,
             onLayoutPreviewChanged = {
                 applyActiveTheme(force = true)
+                refreshCarGarageAppearance()
                 mapPaneView.refreshSpeedDisplay()
             },
+            onPickCustomCarPhoto = {
+                try {
+                    pickCarPhotoLauncher.launch(arrayOf("image/*"))
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Không mở được bộ chọn ảnh trên thiết bị này", Toast.LENGTH_SHORT).show()
+                }
+            },
             onCommitRelaunch = {}
-        ).show()
+        ).also { it.show() }
     }
 
     private fun triggerJidoTalk() {
@@ -720,6 +790,17 @@ class LauncherActivity : AppCompatActivity() {
             binding.ivBluetooth.alpha = if (btOn) 1f else 0.25f
         } catch (_: Exception) {
             binding.ivBluetooth.alpha = 0.5f
+        }
+
+        updateGpsStatusIcon()
+    }
+
+    private fun updateGpsStatusIcon() {
+        if (!::mapPaneView.isInitialized) return
+        binding.ivGps.alpha = when {
+            !mapPaneView.hasLocationPermission() -> 0.25f
+            lastGpsFixed -> 1f
+            else -> 0.6f
         }
     }
 

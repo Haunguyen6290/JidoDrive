@@ -24,15 +24,14 @@ import com.jido.drive.service.JidoMediaNotificationListener
  */
 class DuduMediaCardView(
     context: Context,
-    private val onOpenMediaApp: () -> Unit
+    private val onOpenMediaApp: (activePackageName: String?) -> Unit
 ) : LinearLayout(context) {
 
     private val artFrame: FrameLayout
     private val ivArt: ImageView
     private val tvTitle: TextView
     private val tvArtist: TextView
-    private val progressTrack: View
-    private val progressFill: View
+    private val accentLine: View
     private val btnPrev: ImageView
     private val btnPlayFrame: FrameLayout
     private val ivPlayIcon: ImageView
@@ -40,6 +39,8 @@ class DuduMediaCardView(
     private val tvPermHint: TextView
 
     private var activeTheme = JidoThemePreset.BLUR_DARK
+    private var activePackageName: String? = null
+    private var lastTrackSignature: String = ""
 
     init {
         orientation = HORIZONTAL
@@ -56,7 +57,7 @@ class DuduMediaCardView(
                 setColor(0xFF141D2E.toInt())
             }
             layoutParams = LayoutParams(artSize, artSize).apply { marginEnd = dp(16) }
-            setOnClickListener { onOpenMediaApp() }
+            setOnClickListener { onOpenMediaApp(activePackageName) }
         }
         ivArt = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -82,7 +83,7 @@ class DuduMediaCardView(
             setTextColor(Color.WHITE)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setOnClickListener { onOpenMediaApp() }
+            setOnClickListener { onOpenMediaApp(activePackageName) }
         }
         rightCol.addView(tvTitle)
 
@@ -98,33 +99,19 @@ class DuduMediaCardView(
         }
         rightCol.addView(tvArtist)
 
-        // Sleek horizontal accent bar
-        val progressBox = FrameLayout(context).apply {
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(3)).apply {
-                topMargin = dp(12); bottomMargin = dp(12)
-            }
-        }
-        progressTrack = View(context).apply {
+        // Clean horizontal accent divider (active glow when playing, subtle muted line when idle)
+        accentLine = View(context).apply {
             background = GradientDrawable().apply {
                 cornerRadius = dp(2).toFloat()
                 setColor(0x3394A3B8)
             }
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        }
-        progressFill = View(context).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = dp(2).toFloat()
-                setColor(0xFF38BDF8.toInt())
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(3)).apply {
+                topMargin = dp(12); bottomMargin = dp(12)
             }
-            layoutParams = FrameLayout.LayoutParams(dp(48), FrameLayout.LayoutParams.MATCH_PARENT)
         }
-        progressBox.addView(progressTrack)
-        progressBox.addView(progressFill)
-        rightCol.addView(progressBox)
+        rightCol.addView(accentLine)
 
-        // 3 Vector Media Controls (Prev · Glowing Cyan Play/Pause · Next)
+        // 3 Vector Media Controls (>= 48dp driving touch targets)
         val controls = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -132,25 +119,25 @@ class DuduMediaCardView(
 
         btnPrev = ImageView(context).apply {
             setImageResource(R.drawable.ic_media_prev)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            layoutParams = LayoutParams(dp(44), dp(44))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LayoutParams(dp(48), dp(48))
             setOnClickListener {
                 JidoMediaNotificationListener.previous(context)
-                postDelayed({ refreshState() }, 180L)
+                scheduleDoubleRefresh()
             }
         }
 
         btnPlayFrame = FrameLayout(context).apply {
-            layoutParams = LayoutParams(dp(48), dp(48)).apply {
-                marginStart = dp(14); marginEnd = dp(14)
+            layoutParams = LayoutParams(dp(50), dp(50)).apply {
+                marginStart = dp(12); marginEnd = dp(12)
             }
             setOnClickListener {
                 val cur = JidoMediaNotificationListener.getCurrentState(context)
                 if (cur.packageName.isBlank()) {
-                    onOpenMediaApp()
+                    onOpenMediaApp(null)
                 } else {
                     JidoMediaNotificationListener.togglePlayPause(context)
-                    postDelayed({ refreshState() }, 180L)
+                    scheduleDoubleRefresh()
                 }
             }
         }
@@ -162,11 +149,11 @@ class DuduMediaCardView(
 
         btnNext = ImageView(context).apply {
             setImageResource(R.drawable.ic_media_next)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            layoutParams = LayoutParams(dp(44), dp(44))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LayoutParams(dp(48), dp(48))
             setOnClickListener {
                 JidoMediaNotificationListener.next(context)
-                postDelayed({ refreshState() }, 180L)
+                scheduleDoubleRefresh()
             }
         }
 
@@ -177,11 +164,12 @@ class DuduMediaCardView(
 
         tvPermHint = TextView(context).apply {
             text = "Chạm bật quyền đọc Media"
-            textSize = 11f
+            textSize = 11.5f
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setPadding(0, dp(4), dp(8), dp(4))
             setTextColor(0xFFF5B731.toInt())
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(6)
-            }
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
             setOnClickListener {
                 try { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                 catch (_: Exception) {}
@@ -194,32 +182,45 @@ class DuduMediaCardView(
         refreshState()
     }
 
+    private fun scheduleDoubleRefresh() {
+        postDelayed({ refreshState() }, 350L)
+        postDelayed({ refreshState() }, 950L)
+    }
+
     fun refreshState() {
         val granted = JidoMediaNotificationListener.isPermissionGranted(context)
         tvPermHint.visibility = if (granted) View.GONE else View.VISIBLE
 
         val ext = JidoMediaNotificationListener.getCurrentState(context)
+        activePackageName = ext.packageName.takeIf { it.isNotBlank() }
+        val sig = "${ext.packageName}|${ext.title}|${ext.artist}|${ext.isPlaying}"
+        if (sig == lastTrackSignature) return
+        lastTrackSignature = sig
+
         if (ext.packageName.isNotBlank()) {
             tvTitle.text = ext.title
             tvArtist.text = ext.artist
             if (ext.artwork != null) ivArt.setImageBitmap(ext.artwork)
             else ivArt.setImageResource(R.drawable.jido_orb_idle)
             ivPlayIcon.setImageResource(if (ext.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play)
-            progressFill.visibility = if (ext.isPlaying) View.VISIBLE else View.INVISIBLE
+            (accentLine.background as? GradientDrawable)?.setColor(
+                if (ext.isPlaying) activeTheme.accentColor else 0x3394A3B8
+            )
         } else {
             tvTitle.text = "Chưa có nhạc đang phát"
             tvArtist.text = "Chạm mở MVtube · YouTube · Spotify"
             ivArt.setImageResource(R.drawable.jido_orb_idle)
             ivPlayIcon.setImageResource(R.drawable.ic_media_play)
-            progressFill.visibility = View.INVISIBLE
+            (accentLine.background as? GradientDrawable)?.setColor(0x3394A3B8)
         }
     }
 
     fun applyTheme(theme: JidoThemePreset) {
         activeTheme = theme
+        val bg = if (theme.isLight) theme.cardBg else ((theme.paneBg and 0x00FFFFFF) or 0xF2000000.toInt())
         background = GradientDrawable().apply {
             cornerRadius = dp(24).toFloat()
-            setColor(if (theme.isLight) theme.cardBg else 0xFF0E1421.toInt())
+            setColor(bg)
             setStroke(dp(1), theme.borderColor)
         }
         tvTitle.setTextColor(theme.textPrimary)
@@ -231,7 +232,8 @@ class DuduMediaCardView(
             setColor(theme.accentColor)
         }
         ivPlayIcon.setColorFilter(if (theme.isLight) Color.WHITE else 0xFF070B14.toInt())
-        (progressFill.background as? GradientDrawable)?.setColor(theme.accentColor)
+        lastTrackSignature = ""
+        refreshState()
     }
 
     private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()

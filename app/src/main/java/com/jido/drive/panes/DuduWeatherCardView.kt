@@ -49,6 +49,8 @@ class DuduWeatherCardView(
     private val ivCal: ImageView
 
     private var activeTheme = JidoThemePreset.BLUR_DARK
+    private var lastWeatherSuccessMs: Long = 0L
+    private var lastWeatherAttemptMs: Long = 0L
 
     init {
         orientation = VERTICAL
@@ -126,7 +128,19 @@ class DuduWeatherCardView(
         tvLunar.text = "${lunar.day}/${lunar.month} Âm lịch · ${lunar.canChiYear}"
     }
 
+    fun fetchWeatherIfNeeded() {
+        val now = System.currentTimeMillis()
+        if (lastWeatherSuccessMs == 0L) {
+            // Retry every 30s if initial boot fetch failed offline (4G SIM boot delay)
+            if (now - lastWeatherAttemptMs >= 30_000L) fetchWeather()
+        } else if (now - lastWeatherSuccessMs >= 30 * 60_000L) {
+            // Auto-refresh every 30 minutes
+            fetchWeather()
+        }
+    }
+
     fun fetchWeather() {
+        lastWeatherAttemptMs = System.currentTimeMillis()
         fetchJob?.cancel()
         val (lat, lon) = getCoordinates()
         fetchJob = scope.launch {
@@ -152,22 +166,25 @@ class DuduWeatherCardView(
             }
             result.onSuccess { (temp, code, extra) ->
                 if (!temp.isNaN()) {
+                    lastWeatherSuccessMs = System.currentTimeMillis()
                     tvTemp.text = "${temp.roundToInt()}°C"
                     tvCondition.text = weatherCodeLabel(code)
                     tvDetails.text = "Độ ẩm ${extra.first}% · Gió ${extra.second.roundToInt()} km/h"
                     weatherIcon.setWeatherCode(code)
                 }
             }.onFailure {
-                tvCondition.text = "Chưa tải được thời tiết"
-                tvDetails.text = "Kiểm tra kết nối 4G/Wi-Fi"
+                if (lastWeatherSuccessMs == 0L) {
+                    tvCondition.text = "Chưa tải được thời tiết"
+                    tvDetails.text = "Tự động thử lại khi có 4G/Wi-Fi"
+                }
             }
         }
     }
 
     fun applyTheme(theme: JidoThemePreset) {
         activeTheme = theme
-        val startColor = if (theme.isLight) theme.cardBg else 0xFF10192D.toInt()
-        val endColor = if (theme.isLight) theme.headerBg else 0xFF1A2D4F.toInt()
+        val startColor = if (theme.isLight) theme.cardBg else ((theme.paneBg and 0x00FFFFFF) or 0xF2000000.toInt())
+        val endColor = if (theme.isLight) theme.headerBg else ((theme.headerBg and 0x00FFFFFF) or 0xF5000000.toInt())
         background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(startColor, endColor)
@@ -180,6 +197,7 @@ class DuduWeatherCardView(
         tvDetails.setTextColor(theme.textSecondary)
         tvLunar.setTextColor(theme.textSecondary)
         ivCal.setColorFilter(theme.textSecondary)
+        weatherIcon.setLightTheme(theme.isLight)
     }
 
     fun onDestroyView() {
@@ -213,6 +231,11 @@ class DuduWeatherCardView(
 
         fun setWeatherCode(wmoCode: Int) {
             code = wmoCode
+            invalidate()
+        }
+
+        fun setLightTheme(isLight: Boolean) {
+            cloudPaint.color = if (isLight) 0xFF64748B.toInt() else 0xFFF1F5F9.toInt()
             invalidate()
         }
 

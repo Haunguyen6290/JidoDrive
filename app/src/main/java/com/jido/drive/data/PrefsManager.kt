@@ -88,6 +88,16 @@ class PrefsManager(context: Context) {
         get() = prefs.getInt(KEY_GPS_SPEED_OFFSET, 0).coerceIn(-5, 10)
         set(value) = prefs.edit().putInt(KEY_GPS_SPEED_OFFSET, value.coerceIn(-5, 10)).apply()
 
+    /** ID mẫu xe trong Gara 3D ("suv", "custom", hoặc ID xe online) */
+    var carModelId: String
+        get() = prefs.getString(KEY_CAR_MODEL_ID, CarGarageRepository.MODEL_SUV) ?: CarGarageRepository.MODEL_SUV
+        set(value) = prefs.edit().putString(KEY_CAR_MODEL_ID, value).apply()
+
+    /** Tông màu xe / ánh sáng buồng lái trong Gara 3D */
+    var carColorPresetId: String
+        get() = prefs.getString(KEY_CAR_COLOR_PRESET, CarColorPreset.ORIGINAL.id) ?: CarColorPreset.ORIGINAL.id
+        set(value) = prefs.edit().putString(KEY_CAR_COLOR_PRESET, value).apply()
+
     fun getPinnedApps(): List<String> {
         val raw = prefs.getString(KEY_PINNED_APPS, null) ?: return emptyList()
         return try {
@@ -231,7 +241,7 @@ class PrefsManager(context: Context) {
     }
 
     companion object {
-        const val MAX_PINNED_APPS = 6
+        const val MAX_PINNED_APPS = 4
         const val MAX_CLUSTERS = 3
         private const val KEY_LEFT_PKG = "left_pane_pkg"
         private const val KEY_RIGHT_PKG = "right_pane_pkg"
@@ -253,5 +263,7 @@ class PrefsManager(context: Context) {
         private const val KEY_WALLPAPER_ENABLED = "jido_wallpaper_enabled"
         private const val KEY_EXT_VOICE_PKG = "jido_ext_voice_pkg"
         private const val KEY_GPS_SPEED_OFFSET = "jido_gps_speed_offset"
+        private const val KEY_CAR_MODEL_ID = "jido_car_model_id"
+        private const val KEY_CAR_COLOR_PRESET = "jido_car_color_preset"
     }
 }

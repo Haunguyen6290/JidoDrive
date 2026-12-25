@@ -13,9 +13,11 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import com.jido.drive.R
 import com.jido.drive.model.JidoThemePreset
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -27,7 +29,7 @@ import kotlin.math.roundToInt
 
 /**
  * Built-in live GPS Navigation Map + Speedometer pane (zero Freeform / zero API key needed).
- * Uses CartoDB DarkMatter / Voyager tiles matched to Jido Drive's active theme.
+ * Uses free OpenStreetMap MAPNIK tiles with inverted dark mode matched to Jido Drive's theme.
  */
 class MapPaneView(
     context: Context,
@@ -43,12 +45,13 @@ class MapPaneView(
     private val tvCoordStatus: TextView
     private val speedBadge: LinearLayout
     private val btnRecenter: TextView
-    private val btnExtNav: TextView
+    private val btnExtNav: LinearLayout
 
     private var locationManager: LocationManager? = null
     private var myMarker: Marker? = null
     private var followGps = true
     private var hasNotifiedFirstFix = false
+    private var isMapRenderActive = false
     private var appliedTheme: JidoThemePreset? = null
     var lastLat: Double = 21.028511 // Default: Hanoi
         private set
@@ -138,24 +141,45 @@ class MapPaneView(
             }
         }
 
-        btnExtNav = makeMapPill("🗺 Vietmap / Maps").apply {
+        btnExtNav = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setPadding(dp(14), dp(10), dp(16), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(0xE016223B.toInt())
+                setStroke(dp(1), 0xFF0EA5E9.toInt())
+            }
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_nav_arrow)
+                layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(7) }
+            })
+            addView(TextView(context).apply {
+                text = "Vietmap / Maps"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                paint.isFakeBoldText = true
+            })
             setOnClickListener { onOpenExternalNav() }
         }
 
         rightControls.addView(btnRecenter)
         rightControls.addView(btnExtNav, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(6) })
+        ).apply { topMargin = dp(8) })
         addView(rightControls)
 
-        // Bottom-left GPS status pill
+        // Bottom-left GPS status pill (>= 48dp touch height for driving safety)
         tvCoordStatus = TextView(context).apply {
             text = "GPS sẵn sàng · Chạm để định vị"
             setTextColor(0xFFE2E8F0.toInt())
-            textSize = 11f
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            textSize = 11.5f
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
+                cornerRadius = dp(14).toFloat()
                 setColor(0xDD0A1428.toInt())
                 setStroke(dp(1), 0xFF33415C.toInt())
             }
@@ -168,18 +192,18 @@ class MapPaneView(
             }
         }
         addView(tvCoordStatus)
-
-        startLocationUpdates()
     }
 
     private fun makeMapPill(label: String): TextView = TextView(context).apply {
         text = label
         setTextColor(Color.WHITE)
-        textSize = 11f
+        textSize = 12f
         paint.isFakeBoldText = true
-        setPadding(dp(10), dp(7), dp(10), dp(7))
+        gravity = Gravity.CENTER
+        minimumHeight = dp(48)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
         background = GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
+            cornerRadius = dp(14).toFloat()
             setColor(0xE016223B.toInt())
             setStroke(dp(1), 0xFF0EA5E9.toInt())
         }
@@ -237,13 +261,16 @@ class MapPaneView(
         lastLat = loc.latitude
         lastLon = loc.longitude
         lastRawSpeedKmh = (loc.speed * 3.6f).roundToInt().coerceAtLeast(0)
+        val isFirstFix = !hasNotifiedFirstFix
+        hasNotifiedFirstFix = true
         refreshSpeedDisplay()
         tvCoordStatus.text = String.format(Locale.US, "GPS %.4f, %.4f", lastLat, lastLon)
 
-        if (!hasNotifiedFirstFix) {
-            hasNotifiedFirstFix = true
+        if (isFirstFix) {
             onFirstLocationFix?.invoke()
         }
+
+        if (!isMapRenderActive) return
 
         val pt = GeoPoint(lastLat, lastLon)
         if (myMarker == null) {
@@ -263,13 +290,30 @@ class MapPaneView(
         mapView.invalidate()
     }
 
+    fun setMapRenderActive(active: Boolean) {
+        if (isMapRenderActive == active) return
+        isMapRenderActive = active
+        if (active) {
+            mapView.onResume()
+            val pt = GeoPoint(lastLat, lastLon)
+            if (followGps) mapView.controller.setCenter(pt)
+            mapView.invalidate()
+        } else {
+            mapView.onPause()
+        }
+    }
+
     fun onResumeView() {
-        mapView.onResume()
+        if (isMapRenderActive) {
+            mapView.onResume()
+        }
         startLocationUpdates()
     }
 
     fun onPauseView() {
-        mapView.onPause()
+        if (isMapRenderActive) {
+            mapView.onPause()
+        }
         try {
             locationManager?.removeUpdates(locationListener)
         } catch (_: Exception) {

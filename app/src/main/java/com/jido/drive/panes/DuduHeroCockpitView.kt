@@ -1,13 +1,13 @@
 package com.jido.drive.panes
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.SweepGradient
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -16,19 +16,23 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.jido.drive.R
+import com.jido.drive.data.CarColorPreset
 import com.jido.drive.model.JidoThemePreset
 
 /**
  * DUDU OS 7-inspired Borderless Hero Cockpit Card:
- * - Shows a 3D luxury SUV studio render on a deep obsidian floor + glowing Canvas Arc Speedometer
- *   driven by real GPS speed (with Vietmap-style ±km/h offset calibration).
+ * - Shows a 3D car studio render (customizable in Car Garage: model, color preset, or custom photo)
+ *   + glowing Canvas Arc Speedometer driven by real GPS speed (with ±km/h offset calibration).
  * - Tapping "Mở Bản đồ" switches smoothly to the live OpenStreetMap view right inside this card
- *   (or tapping "Xe 3D" switches back); long-press launches Vietmap Live / Google Maps directly.
+ *   while pausing MapView tile rendering when hidden to conserve RAM on Android Boxes.
+ * - Long-pressing the 3D car opens Car Garage directly.
  */
 class DuduHeroCockpitView(
     context: Context,
     private val mapPaneView: MapPaneView,
-    private val onOpenExternalNav: () -> Unit
+    private val onOpenExternalNav: () -> Unit,
+    private val onRequestLocationPermission: () -> Unit,
+    private val onOpenCarGarage: () -> Unit
 ) : FrameLayout(context) {
 
     private val cockpitLayer: FrameLayout
@@ -40,7 +44,9 @@ class DuduHeroCockpitView(
     private val btnBackToCar: TextView
 
     private var showingMap = false
+    private var lastGpsFixed = false
     private var activeTheme: JidoThemePreset = JidoThemePreset.BLUR_DARK
+    private var activeColorPreset: CarColorPreset = CarColorPreset.ORIGINAL
 
     init {
         clipToOutline = true
@@ -54,6 +60,10 @@ class DuduHeroCockpitView(
             setImageResource(R.drawable.bg_dudu_hero_car)
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            setOnLongClickListener {
+                onOpenCarGarage()
+                true
+            }
         }
         cockpitLayer.addView(ivCarHero)
 
@@ -72,13 +82,20 @@ class DuduHeroCockpitView(
         leftOverlay.addView(arcGauge)
 
         tvGpsStatus = TextView(context).apply {
-            text = "GPS sẵn sàng"
-            textSize = 11.5f
+            text = "Đang bắt GPS..."
+            textSize = 12f
             setTextColor(0xFF94A3B8.toInt())
             gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(4) }
+            )
+            setOnClickListener {
+                if (!mapPaneView.hasLocationPermission()) {
+                    onRequestLocationPermission()
+                }
+            }
         }
         leftOverlay.addView(tvGpsStatus)
 
@@ -87,23 +104,24 @@ class DuduHeroCockpitView(
             layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
         })
 
-        // Clean pill button "Mở Bản đồ" (with crisp vector nav arrow — zero emoji!)
+        // Clean pill button "Mở Bản đồ" (>= 48dp driving touch height, crisp vector icon)
         btnToggleMap = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(9), dp(16), dp(9))
+            minimumHeight = dp(48)
+            setPadding(dp(16), dp(10), dp(18), dp(10))
             background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
+                cornerRadius = dp(24).toFloat()
                 setColor(0xD9101929.toInt())
                 setStroke(dp(1), 0x55FFFFFF.toInt())
             }
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_nav_arrow)
-                layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(7) }
+                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(8) }
             })
             addView(TextView(context).apply {
                 text = "Mở Bản đồ"
-                textSize = 13f
+                textSize = 13.5f
                 paint.isFakeBoldText = true
                 setTextColor(Color.WHITE)
             })
@@ -126,12 +144,14 @@ class DuduHeroCockpitView(
 
         btnBackToCar = TextView(context).apply {
             text = "‹ Buồng lái 3D"
-            textSize = 12.5f
+            textSize = 13f
             paint.isFakeBoldText = true
             setTextColor(Color.WHITE)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
             background = GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
+                cornerRadius = dp(24).toFloat()
                 setColor(0xE60D1524.toInt())
                 setStroke(dp(1), 0x6638BDF8.toInt())
             }
@@ -146,20 +166,56 @@ class DuduHeroCockpitView(
         addView(cockpitLayer)
         addView(mapLayer)
         applyTheme(activeTheme)
+        refreshGpsPermissionUi()
     }
 
     fun setMapVisible(showMap: Boolean) {
         showingMap = showMap
         cockpitLayer.visibility = if (showMap) View.GONE else View.VISIBLE
         mapLayer.visibility = if (showMap) View.VISIBLE else View.GONE
+        mapPaneView.setMapRenderActive(showMap)
     }
 
     fun isShowingMap(): Boolean = showingMap
 
+    fun refreshGpsPermissionUi() {
+        if (!mapPaneView.hasLocationPermission()) {
+            tvGpsStatus.text = "Chạm cấp quyền GPS"
+            tvGpsStatus.setTextColor(0xFFF5B731.toInt())
+        } else if (!lastGpsFixed) {
+            tvGpsStatus.text = "Đang bắt GPS..."
+            tvGpsStatus.setTextColor(0xFF94A3B8.toInt())
+        }
+    }
+
     fun updateSpeed(displayKmh: Int, gpsFixed: Boolean) {
+        lastGpsFixed = gpsFixed
         arcGauge.setSpeed(displayKmh)
-        tvGpsStatus.text = if (gpsFixed) "GPS hoạt động" else "Đang bắt GPS..."
-        tvGpsStatus.setTextColor(if (gpsFixed) activeTheme.accentColor else 0xFF94A3B8.toInt())
+        if (!mapPaneView.hasLocationPermission()) {
+            tvGpsStatus.text = "Chạm cấp quyền GPS"
+            tvGpsStatus.setTextColor(0xFFF5B731.toInt())
+        } else {
+            tvGpsStatus.text = if (gpsFixed) "GPS hoạt động" else "Đang bắt GPS..."
+            tvGpsStatus.setTextColor(if (gpsFixed) resolveGaugeAccent() else 0xFF94A3B8.toInt())
+        }
+    }
+
+    fun applyCarAppearance(
+        customBitmap: Bitmap?,
+        colorPreset: CarColorPreset,
+        fallbackResId: Int = R.drawable.bg_dudu_hero_car
+    ) {
+        activeColorPreset = colorPreset
+        if (customBitmap != null) {
+            ivCarHero.setImageBitmap(customBitmap)
+        } else {
+            ivCarHero.setImageResource(fallbackResId)
+        }
+        ivCarHero.colorFilter = colorPreset.toColorFilter()
+        arcGauge.setAccentColor(resolveGaugeAccent())
+        if (lastGpsFixed) {
+            tvGpsStatus.setTextColor(resolveGaugeAccent())
+        }
     }
 
     fun applyTheme(theme: JidoThemePreset) {
@@ -169,18 +225,27 @@ class DuduHeroCockpitView(
             setColor(0xFF070C16.toInt())
             setStroke(dp(1), theme.borderColor)
         }
-        arcGauge.setAccentColor(theme.accentColor)
+        val accent = resolveGaugeAccent()
+        arcGauge.setAccentColor(accent)
+        if (lastGpsFixed) {
+            tvGpsStatus.setTextColor(accent)
+        }
         mapPaneView.applyTheme(theme)
     }
+
+    private fun resolveGaugeAccent(): Int = activeColorPreset.accentOverride ?: activeTheme.accentColor
 
     private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
     /**
-     * Custom Canvas-drawn DUDU OS 7 Glowing Arc Speedometer (0..160 km/h).
+     * Custom Canvas-drawn DUDU OS 7 Glowing Arc Speedometer (0..140 km/h sweep, clamped up to 240).
+     * Caches RadialGradient & shadow layer on size/color change to avoid per-frame allocations.
      */
     private class ArcSpeedometerView(context: Context) : View(context) {
         private var speedKmh: Int = 0
         private var accentColor: Int = 0xFF38BDF8.toInt()
+        private var cachedRadius: Float = 0f
+        private var cachedStroke: Float = 0f
 
         private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -212,52 +277,57 @@ class DuduHeroCockpitView(
         }
 
         fun setAccentColor(color: Int) {
-            accentColor = color
-            invalidate()
+            if (accentColor != color) {
+                accentColor = color
+                rebuildShader()
+                invalidate()
+            }
         }
 
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w < 40f || h < 40f) return
-
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w < 40 || h < 40) return
+            cachedStroke = w * 0.055f
+            cachedRadius = (minOf(w, h) / 2f) - cachedStroke * 1.4f
             val cx = w / 2f
             val cy = h / 2f
-            val stroke = w * 0.055f
-            val radius = (minOf(w, h) / 2f) - stroke * 1.4f
+            arcBounds.set(cx - cachedRadius, cy - cachedRadius, cx + cachedRadius, cy + cachedRadius)
+            trackPaint.strokeWidth = cachedStroke
+            progressPaint.strokeWidth = cachedStroke
+            numPaint.textSize = w * 0.30f
+            unitPaint.textSize = w * 0.095f
+            rebuildShader()
+        }
 
-            // Soft inner cyan radial glow behind speedometer
+        private fun rebuildShader() {
+            if (width < 40 || height < 40 || cachedRadius <= 0f) return
             val glowColor = (accentColor and 0x00FFFFFF) or 0x26000000
             glowPaint.shader = RadialGradient(
-                cx, cy, radius * 1.05f,
+                width / 2f, height / 2f, cachedRadius * 1.05f,
                 intArrayOf(glowColor, Color.TRANSPARENT),
                 floatArrayOf(0.2f, 1f),
                 Shader.TileMode.CLAMP
             )
-            canvas.drawCircle(cx, cy, radius * 1.05f, glowPaint)
+            progressPaint.color = accentColor
+            progressPaint.setShadowLayer(cachedStroke * 1.2f, 0f, 0f, accentColor)
+        }
 
-            arcBounds.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (cachedRadius <= 0f) return
 
-            // Outer subtle ring
-            trackPaint.strokeWidth = stroke
+            val cx = width / 2f
+            val cy = height / 2f
+
+            canvas.drawCircle(cx, cy, cachedRadius * 1.05f, glowPaint)
             canvas.drawArc(arcBounds, 135f, 270f, false, trackPaint)
 
-            // Active glowing speed arc (always shows a crisp minimum 18° accent highlight even at 0 km/h)
             val fraction = (speedKmh / 140f).coerceIn(0f, 1f)
             val sweep = (18f + fraction * 252f).coerceAtMost(270f)
-            progressPaint.strokeWidth = stroke
-            progressPaint.color = accentColor
-            progressPaint.setShadowLayer(stroke * 1.2f, 0f, 0f, accentColor)
             canvas.drawArc(arcBounds, 135f, sweep, false, progressPaint)
 
-            // Huge crisp white speed digits
-            numPaint.textSize = w * 0.30f
             val numY = cy + numPaint.textSize * 0.16f
             canvas.drawText(speedKmh.toString(), cx, numY, numPaint)
-
-            // Unit "km/h"
-            unitPaint.textSize = w * 0.095f
             canvas.drawText("km/h", cx, numY + unitPaint.textSize * 1.45f, unitPaint)
         }
     }

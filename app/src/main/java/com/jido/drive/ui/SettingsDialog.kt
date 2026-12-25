@@ -23,12 +23,13 @@ import android.widget.Toast
 import androidx.appcompat.widget.SwitchCompat
 import com.jido.drive.BuildConfig
 import com.jido.drive.R
+import com.jido.drive.data.CarColorPreset
+import com.jido.drive.data.CarGarageRepository
+import com.jido.drive.data.CarModelOption
 import com.jido.drive.data.PrefsManager
 import com.jido.drive.extension.DeviceLicenseGuard
 import com.jido.drive.extension.OtaUpdateManager
-import com.jido.drive.model.DockPosition
 import com.jido.drive.model.JidoThemePreset
-import com.jido.drive.model.UiDensityMode
 import com.jido.drive.service.JidoMediaNotificationListener
 import com.jido.drive.ui.theme.CarResponsive
 import com.jido.drive.voice.JidoTalkSettingsActivity
@@ -50,21 +51,24 @@ import kotlinx.coroutines.launch
 class SettingsDialog(
     context: Context,
     private val prefs: PrefsManager,
+    initialOpenGarage: Boolean = false,
     private val onLayoutPreviewChanged: () -> Unit,
+    private val onPickCustomCarPhoto: () -> Unit = {},
     private val onCommitRelaunch: () -> Unit
 ) : Dialog(context, R.style.Theme_JidoDrive_Dialog) {
 
     private enum class Section(val icon: String, val label: String) {
+        GARAGE("🚗", "Gara xe 3D"),
         APPEARANCE("🎨", "Giao diện"),
-        DOCK("📌", "Thanh Dock"),
         VOICE("🎤", "Trợ lý JidoTalk"),
         SYSTEM("⚙", "Hệ thống"),
         ABOUT("ℹ", "Thông tin & OTA")
     }
 
-    private var activeSection = Section.APPEARANCE
+    private var activeSection = if (initialOpenGarage) Section.GARAGE else Section.APPEARANCE
     private var needsRelaunch = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var cachedOnlineModels: List<CarModelOption>? = null
 
     private lateinit var rootPanel: LinearLayout
     private lateinit var sidebarCol: LinearLayout
@@ -208,38 +212,211 @@ class SettingsDialog(
         }
     }
 
+    fun refreshGarageSection() {
+        if (isShowing && activeSection == Section.GARAGE) {
+            renderActiveSection()
+        }
+    }
+
     private fun renderActiveSection() {
         contentContainer.removeAllViews()
         when (activeSection) {
+            Section.GARAGE -> buildGarageSection()
             Section.APPEARANCE -> buildAppearanceSection()
-            Section.DOCK -> buildDockSection()
             Section.VOICE -> buildVoiceSection()
             Section.SYSTEM -> buildSystemSection()
             Section.ABOUT -> buildAboutSection()
         }
     }
 
-    // ===== 1. APPEARANCE (19 THEMES + 4 DENSITY MODES + GLASSMORPHISM) =====
-    private fun buildAppearanceSection() {
+    // ===== 0. CAR GARAGE 3D (BUILT-IN MODELS + 8 COLORS + CUSTOM PHOTO + ONLINE CATALOG) =====
+    private fun buildGarageSection() {
         val t = currentTheme
-        contentContainer.addView(makeSectionHeading("MẬT ĐỘ & KIỂU GÓC GIAO DIỆN (4 CHẾ ĐỘ)"))
-        val densityRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val selectedModel = prefs.carModelId
+        val selectedColor = CarColorPreset.fromId(prefs.carColorPresetId)
+
+        contentContainer.addView(makeSectionHeading("CHỌN DÁNG XE 3D TRONG BUỒNG LÁI"))
+        val modelGrid = GridLayout(context).apply {
+            columnCount = 2
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val allLocal = CarGarageRepository.builtInModels.toMutableList()
+        if (CarGarageRepository.hasCustomCar(context)) {
+            allLocal.add(
+                CarModelOption(
+                    id = CarGarageRepository.MODEL_CUSTOM,
+                    name = "Ảnh xe của bạn",
+                    subtitle = "Đã lưu từ bộ nhớ máy",
+                    isCustom = true
+                )
+            )
+        }
+        allLocal.forEachIndexed { idx, model ->
+            val isSel = model.id == selectedModel
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(if (isSel) t.headerBg else t.cardBg)
+                    setStroke(if (isSel) dp(2) else dp(1), if (isSel) t.accentColor else t.borderColor)
+                }
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = LinearLayout.LayoutParams.WRAP_CONTENT
+                    columnSpec = GridLayout.spec(idx % 2, 1f)
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                }
+                addView(TextView(context).apply {
+                    text = if (isSel) "✓ ${model.name}" else model.name
+                    textSize = 14f
+                    paint.isFakeBoldText = true
+                    setTextColor(if (isSel) t.accentColor else t.textPrimary)
+                    maxLines = 1
+                })
+                addView(TextView(context).apply {
+                    text = model.subtitle
+                    textSize = 11.5f
+                    setTextColor(t.textSecondary)
+                    maxLines = 1
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(2) }
+                })
+                setOnClickListener {
+                    prefs.carModelId = model.id
+                    renderActiveSection()
+                    onLayoutPreviewChanged()
+                }
+            }
+            modelGrid.addView(card)
+        }
+        contentContainer.addView(modelGrid)
+
+        contentContainer.addView(makeActionCard("🖼 Chọn ảnh xe riêng từ Thư viện / USB", primary = false) {
+            onPickCustomCarPhoto()
+        })
+
+        contentContainer.addView(makeSectionHeading("CHỌN MÀU SƠN & ÁNH SÁNG ĐỒNG HỒ (8 MÀU)"))
+        val colorGrid = GridLayout(context).apply {
+            columnCount = 4
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(10) }
         }
-        UiDensityMode.entries.forEachIndexed { idx, mode ->
-            densityRow.addView(
-                makeSegmentBtn(mode.label, prefs.densityMode == mode, idx < UiDensityMode.entries.lastIndex) {
-                    prefs.densityMode = mode
+        CarColorPreset.entries.forEachIndexed { idx, preset ->
+            val isSel = preset == selectedColor
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(10), dp(8), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(if (isSel) t.headerBg else t.cardBg)
+                    setStroke(if (isSel) dp(2) else dp(1), if (isSel) t.accentColor else t.borderColor)
+                }
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = dp(48)
+                    columnSpec = GridLayout.spec(idx % 4, 1f)
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                }
+                addView(View(context).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(preset.swatchColor)
+                        setStroke(dp(1), 0x66FFFFFF)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(8) }
+                })
+                addView(TextView(context).apply {
+                    text = preset.label
+                    textSize = 12f
+                    paint.isFakeBoldText = isSel
+                    setTextColor(t.textPrimary)
+                    maxLines = 1
+                })
+                setOnClickListener {
+                    prefs.carColorPresetId = preset.id
                     renderActiveSection()
                     onLayoutPreviewChanged()
                 }
-            )
+            }
+            colorGrid.addView(card)
         }
-        contentContainer.addView(densityRow)
+        contentContainer.addView(colorGrid)
 
+        // Online Garage Extension (fetches optional garage/catalog.json from GitHub)
+        contentContainer.addView(makeSectionHeading("GARA ONLINE (TẢI THÊM MẪU XE TỪ GITHUB)"))
+        val onlineHolder = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        contentContainer.addView(onlineHolder)
+
+        fun renderOnlineList(items: List<CarModelOption>) {
+            onlineHolder.removeAllViews()
+            if (items.isEmpty()) {
+                onlineHolder.addView(TextView(context).apply {
+                    text = "Chưa có gói xe mở rộng online (chạm giữ vào xe 3D ngoài màn chính để mở nhanh Gara)."
+                    textSize = 12f
+                    setTextColor(t.textSecondary)
+                    setPadding(dp(4), dp(2), dp(4), dp(8))
+                })
+                return
+            }
+            items.forEach { item ->
+                val isCached = CarGarageRepository.getCachedOnlineFile(context, item.id).exists()
+                val isSel = prefs.carModelId == item.id
+                onlineHolder.addView(makeActionCard(
+                    label = when {
+                        isSel -> "✓ ${item.name} — Đang dùng"
+                        isCached -> "${item.name} · ${item.subtitle} (Đã tải)"
+                        else -> "⬇ Tải ${item.name} · ${item.subtitle}"
+                    },
+                    primary = isSel
+                ) {
+                    if (isCached) {
+                        prefs.carModelId = item.id
+                        renderActiveSection()
+                        onLayoutPreviewChanged()
+                    } else {
+                        scope.launch {
+                            Toast.makeText(context, "Đang tải ${item.name}...", Toast.LENGTH_SHORT).show()
+                            val ok = CarGarageRepository.downloadOnlineModel(context, item)
+                            if (ok) {
+                                prefs.carModelId = item.id
+                                renderActiveSection()
+                                onLayoutPreviewChanged()
+                            } else {
+                                Toast.makeText(context, "Tải thất bại, kiểm tra mạng 4G/Wi-Fi", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                })
+            }
+        }
+
+        val existing = cachedOnlineModels
+        if (existing != null) {
+            renderOnlineList(existing)
+        } else {
+            onlineHolder.addView(TextView(context).apply {
+                text = "Đang kiểm tra kho xe online..."
+                textSize = 12f
+                setTextColor(t.textSecondary)
+            })
+            scope.launch {
+                val list = CarGarageRepository.fetchOnlineCatalog()
+                cachedOnlineModels = list
+                if (isShowing && activeSection == Section.GARAGE) {
+                    renderOnlineList(list)
+                }
+            }
+        }
+    }
+
+    // ===== 1. APPEARANCE (19 THEMES + AUTO DAY/NIGHT) =====
+    private fun buildAppearanceSection() {
         contentContainer.addView(makeSectionHeading("HIỆU ỨNG & TỰ ĐỘNG"))
         contentContainer.addView(
             makeSwitchCard(
@@ -345,129 +522,6 @@ class SettingsDialog(
                 }
                 addView(card)
             }
-        }
-    }
-
-    // ===== 2. DOCK (4 POSITIONS) =====
-    private fun buildDockSection() {
-        val t = currentTheme
-        contentContainer.addView(makeSectionHeading("VỊ TRÍ THANH DOCK (4 HƯỚNG)"))
-
-        val posRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
-        }
-        DockPosition.entries.forEachIndexed { idx, pos ->
-            val selected = prefs.dockPosition == pos
-            val btn = TextView(context).apply {
-                text = pos.label
-                textSize = 14f
-                paint.isFakeBoldText = selected
-                gravity = Gravity.CENTER
-                setTextColor(if (selected) Color.WHITE else t.textPrimary)
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat()
-                    setColor(if (selected) t.accentColor else t.cardBg)
-                    setStroke(dp(1), if (selected) Color.TRANSPARENT else t.borderColor)
-                }
-                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-                    if (idx < DockPosition.entries.lastIndex) marginEnd = dp(8)
-                }
-                setOnClickListener {
-                    prefs.dockPosition = pos
-                    needsRelaunch = true
-                    renderActiveSection()
-                    onLayoutPreviewChanged()
-                }
-            }
-            posRow.addView(btn)
-        }
-        contentContainer.addView(posRow)
-
-        contentContainer.addView(
-            makeSwitchCard(
-                "Tự ẩn thanh tiêu đề ô",
-                "Mở rộng không gian hiển thị tối đa trên màn hình ngang thấp",
-                prefs.autoHideHeaders
-            ) { checked ->
-                prefs.autoHideHeaders = checked
-                needsRelaunch = true
-                onLayoutPreviewChanged()
-            }
-        )
-
-        // ===== APP CLUSTERS ON DOCK =====
-        contentContainer.addView(makeSectionHeading("CỤM ỨNG DỤNG TRÊN DOCK (GOM 2–4 APP)"))
-        val clusters = prefs.getClusters()
-        clusters.forEach { c ->
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(10), dp(12), dp(10))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat()
-                    setColor(t.cardBg)
-                    setStroke(dp(1), t.borderColor)
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(6) }
-
-                addView(TextView(context).apply {
-                    text = "⊞  ${c.name} (${c.packages.size} app)"
-                    textSize = 13.5f
-                    paint.isFakeBoldText = true
-                    setTextColor(t.textPrimary)
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                addView(TextView(context).apply {
-                    text = "Xoá"
-                    textSize = 12.5f
-                    paint.isFakeBoldText = true
-                    setTextColor(0xFFEF4444.toInt())
-                    setPadding(dp(10), dp(4), dp(6), dp(4))
-                    setOnClickListener {
-                        prefs.deleteCluster(c.id)
-                        renderActiveSection()
-                        onLayoutPreviewChanged()
-                    }
-                })
-            }
-            contentContainer.addView(row)
-        }
-
-        if (clusters.size < PrefsManager.MAX_CLUSTERS) {
-            val quickRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(4) }
-            }
-            quickRow.addView(makeSegmentBtn("+ Cụm Bản đồ", false, true) {
-                val navPkgs = listOf("vn.vietmap.live", "com.google.android.apps.maps", "com.gofa.app")
-                    .filter { isPkgInstalled(it) }
-                if (navPkgs.isEmpty()) {
-                    Toast.makeText(context, "Chưa cài Google Maps / Vietmap / GOFA", Toast.LENGTH_SHORT).show()
-                } else {
-                    prefs.addCluster("Bản đồ", navPkgs)
-                    renderActiveSection()
-                    onLayoutPreviewChanged()
-                }
-            })
-            quickRow.addView(makeSegmentBtn("+ Cụm Giải trí", false, false) {
-                val mediaPkgs = listOf("com.mvtube.car", "com.google.android.youtube", "com.spotify.music", "com.zing.mp3")
-                    .filter { isPkgInstalled(it) }
-                if (mediaPkgs.isEmpty()) {
-                    Toast.makeText(context, "Chưa cài MVtube / YouTube / Spotify", Toast.LENGTH_SHORT).show()
-                } else {
-                    prefs.addCluster("Giải trí", mediaPkgs)
-                    renderActiveSection()
-                    onLayoutPreviewChanged()
-                }
-            })
-            contentContainer.addView(quickRow)
         }
     }
 
@@ -692,12 +746,6 @@ class SettingsDialog(
             openHomeSettings()
             dismiss()
         })
-
-        contentContainer.addView(
-            makeSwitchCard("Tự mở bộ cài sẵn (★) khi khởi động box", "Tự động mở bố cục widget yêu thích ngay khi nổ máy xe", prefs.autoLaunchOnStart) {
-                prefs.autoLaunchOnStart = it
-            }
-        )
 
         // GPS Speed Calibration (like Vietmap Live: -5 .. +10 km/h)
         contentContainer.addView(makeSectionHeading("HIỆU CHỈNH TỐC ĐỘ GPS (BÙ SAI SỐ CÔNG-TƠ-MÉT)"))
